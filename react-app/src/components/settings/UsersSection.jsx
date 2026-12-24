@@ -226,6 +226,8 @@ function UserWizardModal({ centers, roles, onClose, onCreated }) {
     }
   };
 
+  const selectedRoleIdx = Math.max(0, (roles || []).findIndex(r => r.id === form.roleId));
+
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center">
       <m.div
@@ -233,13 +235,13 @@ function UserWizardModal({ centers, roles, onClose, onCreated }) {
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-        className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-3xl max-h-[90vh] overflow-hidden"
+        className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-3xl max-h-[90vh] flex flex-col overflow-hidden"
       >
-        <div className="flex justify-center pt-3 pb-2">
+        <div className="flex justify-center pt-3 pb-2 shrink-0">
           <div className="w-10 h-1 bg-gray-300 rounded-full" />
         </div>
 
-        <div className="px-5 pb-3 border-b border-gray-100">
+        <div className="px-5 pb-3 border-b border-gray-100 shrink-0">
           <h3 className="font-bold text-gray-900 text-lg">Nuevo Usuario</h3>
           <div className="flex items-center justify-between mt-3">
             {['Nombre', 'PIN', 'Rol', 'Centro', 'Confirmar'].map((label, i) => (
@@ -253,7 +255,7 @@ function UserWizardModal({ centers, roles, onClose, onCreated }) {
           </div>
         </div>
 
-        <div className="p-5">
+        <div className="p-5 flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {step === 1 && (
             <div className="space-y-4">
               <p className="text-gray-500 text-sm">¿Cuál es el nombre del usuario?</p>
@@ -272,6 +274,8 @@ function UserWizardModal({ centers, roles, onClose, onCreated }) {
               <p className="text-gray-500 text-sm">¿Cuál es el PIN de acceso?</p>
               <input
                 type="password"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 value={form.pin}
                 onChange={(e) => setForm({ ...form, pin: e.target.value.replace(/\D/g, '').slice(0, 6) })}
                 className="w-full px-4 py-4 border-2 border-gray-200 rounded-xl text-2xl font-bold text-center tracking-widest focus:border-primary-500 focus:outline-none transition-colors"
@@ -300,10 +304,10 @@ function UserWizardModal({ centers, roles, onClose, onCreated }) {
                         : 'border-gray-200 hover:border-gray-300'
                     }`}
                   >
-                    <div className={`w-12 h-12 bg-gradient-to-br ${ROLE_COLORS[idx % ROLE_COLORS.length]} rounded-xl flex items-center justify-center text-2xl`}>
+                    <div className={`w-12 h-12 shrink-0 bg-gradient-to-br ${ROLE_COLORS[idx % ROLE_COLORS.length]} rounded-xl flex items-center justify-center text-2xl`}>
                       {ROLE_ICONS[idx % ROLE_ICONS.length]}
                     </div>
-                    <div className="text-left">
+                    <div className="text-left min-w-0">
                       <p className="font-semibold text-gray-900">{role.name}</p>
                       <p className="text-xs text-gray-500">{role.description || role.slug}</p>
                     </div>
@@ -330,10 +334,10 @@ function UserWizardModal({ centers, roles, onClose, onCreated }) {
                         : 'border-gray-200 hover:border-gray-300'
                     }`}
                   >
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center">
+                    <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center">
                       <div className="w-4 h-4 rounded-full bg-white/30" />
                     </div>
-                    <div className="text-left">
+                    <div className="text-left min-w-0">
                       <p className="font-semibold text-gray-900">{center.name}</p>
                       <p className="text-xs text-gray-500">Centro de consumo</p>
                     </div>
@@ -342,12 +346,12 @@ function UserWizardModal({ centers, roles, onClose, onCreated }) {
               </div>
             </div>
           )}
-          {step === 4 && (
+          {step === 5 && (
             <div className="space-y-4">
               <p className="text-gray-500 text-sm">Confirma los datos</p>
               <div className="bg-gradient-to-br from-purple-50 to-indigo-50 rounded-xl p-6 text-center">
-                <div className={`w-16 h-16 bg-gradient-to-br ${ROLE_COLORS[roles.findIndex(r => r.id === form.roleId) % ROLE_COLORS.length]} rounded-2xl flex items-center justify-center mx-auto mb-3 text-3xl`}>
-                  {ROLE_ICONS[roles.findIndex(r => r.id === form.roleId) % ROLE_ICONS.length]}
+                <div className={`w-16 h-16 bg-gradient-to-br ${ROLE_COLORS[selectedRoleIdx % ROLE_COLORS.length]} rounded-2xl flex items-center justify-center mx-auto mb-3 text-3xl`}>
+                  {ROLE_ICONS[selectedRoleIdx % ROLE_ICONS.length]}
                 </div>
                 <p className="text-xl font-bold text-gray-900">{form.name}</p>
                 <p className="text-sm text-gray-500">PIN: •••••{form.pin.slice(-2)}</p>
@@ -360,7 +364,7 @@ function UserWizardModal({ centers, roles, onClose, onCreated }) {
           )}
         </div>
 
-        <div className="p-5 border-t border-gray-100 flex gap-3">
+        <div className="shrink-0 bg-white px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:py-5 border-t border-gray-100 flex gap-3">
           {step > 1 ? (
             <button onClick={() => setStep(step - 1)} className="flex-1 py-3 bg-gray-100 text-gray-700 font-medium rounded-xl">
               Atrás
@@ -377,8 +381,16 @@ function UserWizardModal({ centers, roles, onClose, onCreated }) {
                   toast.error('Ingresa el nombre');
                   return;
                 }
-                if (step === 2 && form.pin.length < 4) {
-                  toast.error('PIN debe tener al menos 4 dígitos');
+                if (step === 2 && form.pin.length !== 6) {
+                  toast.error('El PIN debe tener exactamente 6 dígitos numéricos');
+                  return;
+                }
+                if (step === 3 && !form.roleId) {
+                  toast.error('Selecciona un rol');
+                  return;
+                }
+                if (step === 4 && !form.operationCenterId) {
+                  toast.error('Selecciona un centro de trabajo');
                   return;
                 }
                 setStep(step + 1);
