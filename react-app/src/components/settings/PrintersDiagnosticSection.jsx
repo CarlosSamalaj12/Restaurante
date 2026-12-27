@@ -34,6 +34,8 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
+import { useSocket } from '../../hooks/useSocket';
+import { PrintBridgeSetupCard } from './PrintBridgeSetupCard';
 
 export function PrintersDiagnosticSection({
   printers: initialPrinters = [],
@@ -121,6 +123,26 @@ export function PrintersDiagnosticSection({
   useEffect(() => {
     loadDiagnostics();
   }, []);
+
+  // Actualización en vivo del estado del Puente de Impresión y trabajos
+  useSocket({
+    'print_agent:status_change': (agentPayload) => {
+      setStatus((prev) => ({
+        ...(prev || {}),
+        printAgent: {
+          enabled: true,
+          hasConnectedAgents: Boolean(agentPayload?.hasConnectedAgents),
+          connectedCount: Number(agentPayload?.connectedCount || 0),
+          agents: Array.isArray(agentPayload?.agents) ? agentPayload.agents : [],
+        },
+      }));
+    },
+    'print:job_updated': () => {
+      api.getPrintJobs(50).then((j) => {
+        if (j?.jobs) setJobs(j.jobs);
+      }).catch(() => {});
+    },
+  });
 
   // Probar Impresión directa
   const handleTestPrint = async (printer) => {
@@ -271,14 +293,18 @@ export function PrintersDiagnosticSection({
             </div>
 
             <div className="inline-flex items-center gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium">
-              <span className="text-slate-500">Print Agent (LAN):</span>
+              <span className="text-slate-500">Puente Local (VPS):</span>
               {status?.printAgent?.hasConnectedAgents ? (
-                <span className="inline-flex items-center gap-1 text-emerald-700 font-bold" title={`${status.printAgent.connectedCount} agente(s) conectado(s)`}>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> En línea ({status.printAgent.connectedCount})
+                <span className="inline-flex items-center gap-1 text-emerald-700 font-bold" title={`${status.printAgent.connectedCount} puente(s) conectado(s)`}>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" /> Conectado ({status.printAgent.connectedCount})
+                </span>
+              ) : routingMode === 'agent' ? (
+                <span className="inline-flex items-center gap-1 text-rose-600 font-bold" title="Modo VPS activo pero sin puente conectado">
+                  <span className="w-2 h-2 rounded-full bg-rose-500" /> Desconectado
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-slate-500 font-medium" title="Sin agente conectado. En local envía por TCP directo; en nube espera al agente.">
-                  <span className="w-2 h-2 rounded-full bg-slate-400" /> Modo Directo
+                <span className="inline-flex items-center gap-1 text-slate-500 font-medium" title="Sin puente conectado. En local envía por TCP directo; en nube espera al puente.">
+                  <span className="w-2 h-2 rounded-full bg-slate-400" /> Sin puente
                 </span>
               )}
             </div>
@@ -371,11 +397,18 @@ export function PrintersDiagnosticSection({
             </div>
             <h4 className="text-sm font-bold text-slate-900 mb-1">Modo Nube (Print Agent)</h4>
             <p className="text-xs text-slate-600 leading-relaxed">
-              Para cuando el sistema está en Hostinger. Despacha por WebSocket al Print Agent en la PC de caja con cola offline de respaldo.
+              Para cuando el sistema está en Hostinger. Despacha en tiempo real al puente ligero en tu red local (Windows, Linux o Android).
             </p>
           </button>
         </div>
       </div>
+
+      {/* ── PUENTE DE IMPRESIÓN LOCAL (INSTALACIÓN EN 1 PASO POR SISTEMA OPERATIVO) ── */}
+      <PrintBridgeSetupCard
+        agentStatus={status?.printAgent}
+        routingMode={routingMode}
+        onSwitchToAgentMode={() => handleModeChange('agent')}
+      />
 
       {/* ── LISTADO DE IMPRESORAS REGISTRADAS ── */}
       <div className="space-y-4">

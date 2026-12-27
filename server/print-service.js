@@ -94,6 +94,61 @@ async function updatePrintJob(jobId, status, attempts = 1, error = null) {
   }
 }
 
+// ───────── Renderizador ESC/POS en memoria (para puente local 0 dependencias) ─────────
+class MemoryEscposAdapter {
+  constructor() {
+    this.chunks = [];
+  }
+  open(callback) {
+    if (typeof callback === "function") callback(null);
+    return this;
+  }
+  write(data, callback) {
+    if (data) {
+      this.chunks.push(Buffer.isBuffer(data) ? data : Buffer.from(data));
+    }
+    if (typeof callback === "function") callback(null);
+    return this;
+  }
+  close(callback) {
+    if (typeof callback === "function") callback(null);
+    return this;
+  }
+  getBuffer() {
+    return Buffer.concat(this.chunks);
+  }
+}
+
+function renderTicketToBase64(builder) {
+  return new Promise((resolve) => {
+    if (!escpos || typeof builder !== "function") {
+      return resolve(null);
+    }
+    try {
+      const adapter = new MemoryEscposAdapter();
+      const printer = new escpos.Printer(adapter, { encoding: "CP850" });
+      if (typeof printer.setCharacterCodeTable === "function") {
+        try {
+          printer.setCharacterCodeTable(2);
+        } catch (_) {}
+      }
+      const built = builder(printer);
+      const finalPrinter = built && typeof built.flush === "function" ? built : printer;
+      finalPrinter.flush((err) => {
+        if (err) {
+          console.warn("[PRINT] No pude renderizar rawBase64:", err.message || err);
+          return resolve(null);
+        }
+        const buf = adapter.getBuffer();
+        resolve(buf.length > 0 ? buf.toString("base64") : null);
+      });
+    } catch (e) {
+      console.warn("[PRINT] Error renderizando ticket ESC/POS en memoria:", e.message);
+      resolve(null);
+    }
+  });
+}
+
 // ───────── Transporte por red ─────────
 function sendToNetworkPrinter(ip, port, builder) {
   return new Promise((resolve, reject) => {
@@ -169,10 +224,30 @@ async function dispatchPrint({ target, jobType, accountId, payloadData, builder,
     return { ok: false, error, skipped: true, attempts: 0 };
   }
 
-  const payloadString = payloadData ? JSON.stringify(payloadData) : null;
+  // Consultar modo de enrutamiento ('auto', 'direct', 'agent')
+  let routingMode = "auto";
+  try {
+    const [settingRows] = await query(
+      `SELECT setting_value FROM app_settings WHERE setting_key = 'print_routing_mode' LIMIT 1`
+    );
+    if (settingRows?.[0]?.setting_value) {
+      routingMode = settingRows[0].setting_value;
+    }
+  } catch (_) {}
+
+  // Pre-renderizar bytes ESC/POS en el VPS cuando puede delegarse al Puente Local (0 dependencias)
+  let rawBase64 = null;
+  if (routingMode !== "direct" && typeof builder === "function") {
+    rawBase64 = await renderTicketToBase64(builder);
+  }
+
+  const enrichedPayload = rawBase64
+    ? { ...(payloadData || {}), rawBase64 }
+    : payloadData;
+  const payloadString = enrichedPayload ? JSON.stringify(enrichedPayload) : null;
   const payloadSize = payloadString ? Buffer.byteLength(payloadString, "utf8") : 0;
 
-  // Registrar trabajo en cola con payload completo
+  // Registrar trabajo en cola con payload completo (incluyendo rawBase64)
   let jobId = await logPrintJob({
     target: printerName,
     ip,
@@ -188,17 +263,6 @@ async function dispatchPrint({ target, jobType, accountId, payloadData, builder,
   if (!jobId) {
     jobId = Date.now();
   }
-
-  // Consultar modo de enrutamiento ('auto', 'direct', 'agent')
-  let routingMode = "auto";
-  try {
-    const [settingRows] = await query(
-      `SELECT setting_value FROM app_settings WHERE setting_key = 'print_routing_mode' LIMIT 1`
-    );
-    if (settingRows?.[0]?.setting_value) {
-      routingMode = settingRows[0].setting_value;
-    }
-  } catch (_) {}
 
   // 1. Modo Local Estricto ('direct'):
   // Se comunica directamente por TCP con la IP local de la impresora sin requerir el Print Agent
@@ -226,11 +290,11 @@ async function dispatchPrint({ target, jobType, accountId, payloadData, builder,
   const hasAgent = printAgentService && printAgentService.hasConnectedAgents();
   if (routingMode === "agent" && !hasAgent) {
     if (waitResult) {
-      const err = "El Print Agent no está conectado. Inicia start-agent.bat en la computadora de caja";
+      const err = "El Puente de Impresión Local no está conectado. Ábrelo en tu PC o equipo local (Configuración > Impresoras).";
       await updatePrintJob(jobId, "failed", 0, err);
       return { ok: false, jobId, error: err, mode: "agent" };
     }
-    console.log(`[PRINT] Modo Agent activo: trabajo #${jobId} guardado en cola para cuando conecte el agente`);
+    console.log(`[PRINT] Modo Agent activo: trabajo #${jobId} guardado en cola para cuando conecte el puente`);
     return { ok: true, jobId, pendingAgent: true, mode: "agent" };
   }
 
@@ -242,7 +306,8 @@ async function dispatchPrint({ target, jobType, accountId, payloadData, builder,
       printerTarget: printerName,
       printerIp: ip,
       printerPort: port,
-      payloadData,
+      rawBase64,
+      payloadData: enrichedPayload,
       createdAt: new Date().toISOString(),
     };
     printAgentService.emitNewJob(jobObj);
@@ -865,5 +930,6 @@ module.exports = {
   buildCustomerReceipt,
   buildPrecheckTicket,
   buildTestPage,
+  renderTicketToBase64,
   dispatchPrint,
 };

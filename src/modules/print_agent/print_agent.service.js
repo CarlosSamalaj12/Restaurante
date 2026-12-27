@@ -1,29 +1,136 @@
 // src/modules/print_agent/print_agent.service.js
-// Servicio central para coordinación del Print Agent (Cloud to LAN thermal printing)
+// Servicio central para coordinación del Puente de Impresión Local (VPS <-> LAN térmica)
+// Soporta agentes SSE sin dependencias (nuevo) y agentes Socket.IO (compatibilidad).
 
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
 const { query } = require("../../db");
 const { emitEvent, getSocket } = require("../../common/sockets");
+const { createZipBuffer } = require("./mini_zip");
 
-const PRINT_AGENT_SECRET = process.env.PRINT_AGENT_SECRET || "samapos_print_secret_2026";
+const FALLBACK_SECRET = process.env.PRINT_AGENT_SECRET || "samapos_print_secret_2026";
+const SECRET_SETTING_KEY = "print_agent_secret";
+const AGENT_SOURCE_PATH = path.resolve(__dirname, "../../../print-agent/agent.js");
 
-// Almacén en memoria de agentes locales conectados
-// Key: socket.id -> Value: { agentId, agentName, ip, connectedAt, lastSeen }
+let cachedSecret = null;
+let secretLoadPromise = null;
+
+// Almacén en memoria de agentes conectados (tanto SSE como Socket.IO)
+// Key: connectionId -> Value: { connectionId, transport, agentId, agentName, platform, ip, connectedAt, lastSeen, sendJob, close }
 const connectedAgents = new Map();
 
 // Promesas pendientes esperando ACK de un trabajo de impresión (ej. pruebas directas)
 const pendingAckResolvers = new Map();
 
+function generateNewSecret() {
+  return `sp_live_${crypto.randomBytes(16).toString("hex")}`;
+}
+
+async function loadOrInitSecret() {
+  if (cachedSecret) return cachedSecret;
+  if (secretLoadPromise) return secretLoadPromise;
+
+  secretLoadPromise = (async () => {
+    try {
+      const [rows] = await query(
+        `SELECT setting_value FROM app_settings WHERE setting_key = ? LIMIT 1`,
+        [SECRET_SETTING_KEY]
+      );
+      const dbVal = rows?.[0]?.setting_value?.trim();
+      if (dbVal) {
+        cachedSecret = dbVal;
+        return cachedSecret;
+      }
+
+      // Si existe en .env, persistimos esa misma clave para no romper agentes existentes;
+      // si no, generamos una clave única segura para este restaurante.
+      const initialSecret = process.env.PRINT_AGENT_SECRET?.trim() || generateNewSecret();
+      await query(
+        `INSERT INTO app_settings (setting_key, setting_value)
+         VALUES (?, ?)
+         ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+        [SECRET_SETTING_KEY, initialSecret]
+      );
+      cachedSecret = initialSecret;
+      return cachedSecret;
+    } catch (err) {
+      console.warn("[PRINT AGENT] No pude cargar print_agent_secret desde BD, usando fallback:", err.message);
+      cachedSecret = FALLBACK_SECRET;
+      return cachedSecret;
+    } finally {
+      secretLoadPromise = null;
+    }
+  })();
+
+  return secretLoadPromise;
+}
+
+async function getAgentSecret() {
+  return loadOrInitSecret();
+}
+
+async function regenerateAgentSecret() {
+  const newSecret = generateNewSecret();
+  await query(
+    `INSERT INTO app_settings (setting_key, setting_value)
+     VALUES (?, ?)
+     ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
+    [SECRET_SETTING_KEY, newSecret]
+  );
+  cachedSecret = newSecret;
+
+  // Desconectar agentes con la clave anterior
+  for (const agent of Array.from(connectedAgents.values())) {
+    try {
+      agent.close?.();
+    } catch (_) {}
+  }
+  connectedAgents.clear();
+  emitEvent("print_agent:status_change", getStatus());
+  return newSecret;
+}
+
+async function validateSecretAsync(secret) {
+  if (!secret) return false;
+  const expected = await loadOrInitSecret();
+  const a = Buffer.from(String(secret).trim(), "utf8");
+  const b = Buffer.from(String(expected).trim(), "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+// Validación síncrona (usa caché; si aún no se cargó, dispara carga en background)
 function validateSecret(secret) {
   if (!secret) return false;
-  return String(secret).trim() === String(PRINT_AGENT_SECRET).trim();
+  const expected = cachedSecret || FALLBACK_SECRET;
+  if (!cachedSecret) {
+    loadOrInitSecret().catch(() => {});
+  }
+  const a = Buffer.from(String(secret).trim(), "utf8");
+  const b = Buffer.from(String(expected).trim(), "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
+
+// Pre-cargar clave al iniciar el servidor (silencioso si la tabla aún no existe)
+loadOrInitSecret().catch(() => {});
 
 function hasConnectedAgents() {
   return connectedAgents.size > 0;
 }
 
 function getConnectedAgentsList() {
-  return Array.from(connectedAgents.values());
+  return Array.from(connectedAgents.values()).map((a) => ({
+    connectionId: a.connectionId,
+    transport: a.transport,
+    agentId: a.agentId,
+    agentName: a.agentName,
+    platform: a.platform || "desconocido",
+    ip: a.ip,
+    connectedAt: a.connectedAt,
+    lastSeen: a.lastSeen,
+  }));
 }
 
 function getStatus() {
@@ -35,45 +142,181 @@ function getStatus() {
   };
 }
 
-function registerAgent(socket, data = {}) {
+function extractClientIp(reqOrSocket) {
+  const forwarded =
+    reqOrSocket?.headers?.["x-forwarded-for"] ||
+    reqOrSocket?.handshake?.headers?.["x-forwarded-for"];
+  if (forwarded) return String(forwarded).split(",")[0].trim();
+  const raw =
+    reqOrSocket?.socket?.remoteAddress ||
+    reqOrSocket?.handshake?.address ||
+    "127.0.0.1";
+  return String(raw).replace(/^::ffff:/, "");
+}
+
+// ───────── Registro de Agente vía SSE (Nuevo puente 0 dependencias) ─────────
+function registerSseAgent(req, res, meta = {}) {
+  const connectionId = `sse-${crypto.randomBytes(6).toString("hex")}`;
+  const ip = extractClientIp(req);
+
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-store, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no"); // Evita buffering en Nginx/Hostinger
+  if (typeof res.flushHeaders === "function") {
+    res.flushHeaders();
+  }
+
+  const writeSse = (eventName, payload) => {
+    try {
+      res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  const agentEntry = {
+    connectionId,
+    transport: "sse",
+    agentId: String(meta.agentId || `bridge-${connectionId.slice(-6)}`).slice(0, 80),
+    agentName: String(meta.agentName || "Puente Local").slice(0, 80),
+    platform: String(meta.platform || "node").slice(0, 40),
+    ip,
+    connectedAt: new Date().toISOString(),
+    lastSeen: new Date().toISOString(),
+    sendJob: (jobObj) => {
+      agentEntry.lastSeen = new Date().toISOString();
+      return writeSse("print_job", jobObj);
+    },
+    close: () => {
+      try {
+        res.end();
+      } catch (_) {}
+    },
+  };
+
+  // Si el mismo agentId se reconecta, cerrar la conexión fantasma anterior
+  for (const [oldId, existing] of connectedAgents.entries()) {
+    if (existing.agentId === agentEntry.agentId && oldId !== connectionId) {
+      connectedAgents.delete(oldId);
+      try {
+        existing.close?.();
+      } catch (_) {}
+    }
+  }
+
+  connectedAgents.set(connectionId, agentEntry);
+  console.log(
+    `[PRINT AGENT] Puente SSE "${agentEntry.agentName}" (${agentEntry.platform}) conectado desde ${ip}`
+  );
+
+  writeSse("registered", {
+    ok: true,
+    agentInfo: {
+      agentId: agentEntry.agentId,
+      agentName: agentEntry.agentName,
+      platform: agentEntry.platform,
+      ip,
+    },
+    serverTime: new Date().toISOString(),
+  });
+
+  emitEvent("print_agent:status_change", getStatus());
+
+  // Heartbeat cada 20s para mantener viva la conexión a través de proxies/NAT
+  const heartbeat = setInterval(() => {
+    try {
+      agentEntry.lastSeen = new Date().toISOString();
+      res.write(`: ping ${Date.now()}\n\n`);
+    } catch (_) {
+      cleanup();
+    }
+  }, 20000);
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearInterval(heartbeat);
+    if (connectedAgents.has(connectionId)) {
+      connectedAgents.delete(connectionId);
+      console.log(`[PRINT AGENT] Puente SSE "${agentEntry.agentName}" desconectado`);
+      emitEvent("print_agent:status_change", getStatus());
+    }
+  };
+
+  req.on("close", cleanup);
+  req.on("aborted", cleanup);
+  res.on("error", cleanup);
+
+  // Despachar trabajos pendientes inmediatamente
+  dispatchPendingJobsToAgent(agentEntry).catch((err) => {
+    console.error("[PRINT AGENT] Error despachando pendientes al puente SSE:", err.message);
+  });
+
+  return agentEntry;
+}
+
+// ───────── Registro de Agente vía Socket.IO (Compatibilidad legacy) ─────────
+async function registerAgent(socket, data = {}) {
   const secret =
     data.secret ||
     socket.handshake?.auth?.token ||
     socket.handshake?.headers?.["x-print-agent-secret"];
 
-  if (!validateSecret(secret)) {
+  const valid = await validateSecretAsync(secret);
+  if (!valid) {
     console.warn(`[PRINT AGENT] Intento de conexión no autorizado desde ${socket.handshake?.address}`);
     socket.emit("print_agent:error", { message: "Token de agente no autorizado" });
     socket.disconnect(true);
     return false;
   }
 
-  const agentInfo = {
+  const ip = extractClientIp(socket);
+  const agentEntry = {
+    connectionId: socket.id,
     socketId: socket.id,
+    transport: "socket",
     agentId: data.agentId || socket.handshake?.auth?.agentId || `agent-${socket.id.slice(0, 6)}`,
     agentName: data.agentName || socket.handshake?.auth?.agentName || "Caja / Terminal Local",
-    ip: socket.handshake?.address || "127.0.0.1",
+    platform: data.platform || "socket-legacy",
+    ip,
     connectedAt: new Date().toISOString(),
     lastSeen: new Date().toISOString(),
+    sendJob: (jobObj) => {
+      agentEntry.lastSeen = new Date().toISOString();
+      socket.emit("print:new_job", jobObj);
+      return true;
+    },
+    close: () => {
+      try {
+        socket.disconnect(true);
+      } catch (_) {}
+    },
   };
 
-  connectedAgents.set(socket.id, agentInfo);
+  connectedAgents.set(socket.id, agentEntry);
   socket.data = socket.data || {};
   socket.data.isPrintAgent = true;
   socket.join("room:print-agents");
 
-  console.log(`[PRINT AGENT] Agente "${agentInfo.agentName}" (${agentInfo.agentId}) conectado desde ${agentInfo.ip}`);
+  console.log(`[PRINT AGENT] Agente Socket "${agentEntry.agentName}" conectado desde ${ip}`);
 
   socket.emit("print_agent:registered", {
     ok: true,
-    agentInfo,
+    agentInfo: {
+      agentId: agentEntry.agentId,
+      agentName: agentEntry.agentName,
+      ip,
+    },
     serverTime: new Date().toISOString(),
   });
 
   emitEvent("print_agent:status_change", getStatus());
 
-  // Al conectarse, enviar de inmediato cualquier trabajo pendiente
-  dispatchPendingJobsToSocket(socket).catch((err) => {
+  dispatchPendingJobsToAgent(agentEntry).catch((err) => {
     console.error("[PRINT AGENT] Error despachando trabajos pendientes al nuevo agente:", err.message);
   });
 
@@ -115,40 +358,55 @@ async function getPendingJobs(limit = 50) {
   return rows || [];
 }
 
-async function dispatchPendingJobsToSocket(socket) {
+function formatJobRow(job) {
+  let parsedPayload = null;
+  try {
+    parsedPayload = job.payload_json ? JSON.parse(job.payload_json) : null;
+  } catch (_) {}
+
+  return {
+    jobId: job.id,
+    jobType: job.job_type,
+    printerTarget: job.printer_target,
+    printerIp: job.printer_ip,
+    printerPort: job.printer_port || 9100,
+    rawBase64: parsedPayload?.rawBase64 || null,
+    payloadData: parsedPayload,
+    createdAt: job.created_at,
+  };
+}
+
+async function dispatchPendingJobsToAgent(agentEntry) {
   const pending = await getPendingJobs(20);
   if (pending.length > 0) {
-    console.log(`[PRINT AGENT] Despachando ${pending.length} trabajos pendientes al agente ${socket.id}`);
+    console.log(
+      `[PRINT AGENT] Despachando ${pending.length} trabajos pendientes al puente ${agentEntry.connectionId}`
+    );
     for (const job of pending) {
-      let parsedPayload = null;
-      try {
-        parsedPayload = job.payload_json ? JSON.parse(job.payload_json) : null;
-      } catch (_) {}
-
-      socket.emit("print:new_job", {
-        jobId: job.id,
-        jobType: job.job_type,
-        printerTarget: job.printer_target,
-        printerIp: job.printer_ip,
-        printerPort: job.printer_port || 9100,
-        payloadData: parsedPayload,
-        createdAt: job.created_at,
-      });
+      agentEntry.sendJob(formatJobRow(job));
     }
   }
 }
 
+async function dispatchPendingJobsToSocket(socket) {
+  const entry = connectedAgents.get(socket.id);
+  if (entry) {
+    await dispatchPendingJobsToAgent(entry);
+  }
+}
+
 function emitNewJob(jobData) {
+  // Enviar a un solo agente conectado (el primero disponible) para evitar impresiones duplicadas
+  const primaryAgent = connectedAgents.values().next().value;
+  if (primaryAgent) {
+    return primaryAgent.sendJob(jobData);
+  }
   const io = getSocket();
-  if (!io) return false;
-  // Enviar a un solo agente conectado (el primero disponible) para evitar impresiones duplicadas en multi-agente
-  const primarySocketId = connectedAgents.keys().next().value;
-  if (primarySocketId) {
-    io.to(primarySocketId).emit("print:new_job", jobData);
+  if (io) {
+    io.to("room:print-agents").emit("print:new_job", jobData);
     return true;
   }
-  io.to("room:print-agents").emit("print:new_job", jobData);
-  return true;
+  return false;
 }
 
 async function ackJob(jobId, status, errorMessage = null) {
@@ -173,7 +431,6 @@ async function ackJob(jobId, status, errorMessage = null) {
     resolver({ ok: normalizedStatus === "success", status: normalizedStatus, error: err });
   }
 
-  // Notificar a clientes de UI
   emitEvent("print:job_updated", {
     jobId: Number(jobId),
     status: normalizedStatus,
@@ -206,16 +463,302 @@ function waitForJobAck(jobId, timeoutMs = 12000) {
   });
 }
 
+// ───────── Generación de instaladores preconfigurados por restaurante ─────────
+
+function getAgentSourceCode() {
+  return fs.readFileSync(AGENT_SOURCE_PATH, "utf8");
+}
+
+async function getRestaurantName() {
+  try {
+    const [rows] = await query(
+      `SELECT setting_value FROM app_settings WHERE setting_key = 'restaurant_name' LIMIT 1`
+    );
+    return rows?.[0]?.setting_value?.trim() || "Mi Restaurante";
+  } catch (_) {
+    return "Mi Restaurante";
+  }
+}
+
+function getPublicBaseUrl(req) {
+  const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https")
+    .split(",")[0]
+    .trim();
+  const host = String(req.headers["x-forwarded-host"] || req.get("host") || "localhost:3000")
+    .split(",")[0]
+    .trim();
+  return `${proto}://${host}`;
+}
+
+function buildWindowsLauncherBat(restaurantName) {
+  const safeTitle = String(restaurantName || "SamaPos").replace(/[&|<>^%"]/g, "");
+  return [
+    "@echo off",
+    "chcp 65001 >nul",
+    `title SamaPos Impresora - ${safeTitle}`,
+    "cd /d \"%~dp0\"",
+    "",
+    "if \"%~1\"==\"--silent\" goto run_silent",
+    "",
+    ":check_node",
+    "where node >nul 2>&1",
+    "if errorlevel 1 (",
+    "  cls",
+    "  echo ========================================================",
+    "  echo   SAMAPOS - PUENTE DE IMPRESION LOCAL",
+    "  echo ========================================================",
+    "  echo.",
+    "  echo   [!] Falta Node.js en esta computadora (se instala 1 sola vez).",
+    "  echo   Descargalo gratis desde: https://nodejs.org (version LTS)",
+    "  echo.",
+    "  set /p OPENNODE=Quieres abrir la pagina de descarga ahora? [S/N]: ",
+    "  if /I \"%OPENNODE%\"==\"S\" start https://nodejs.org/",
+    "  pause",
+    "  exit /b 1",
+    ")",
+    "",
+    ":menu",
+    "cls",
+    "echo ========================================================",
+    `echo   SAMAPOS - PUENTE DE IMPRESION (${safeTitle})`,
+    "echo ========================================================",
+    "echo.",
+    "echo   [1] Iniciar puente ahora (ver estado en esta ventana)",
+    "echo   [2] Activar inicio automatico con Windows (en segundo plano)",
+    "echo   [3] Detener puente y quitar inicio automatico",
+    "echo   [4] Salir",
+    "echo.",
+    "set \"OPT=1\"",
+    "set /p OPT=Elige una opcion [1]: ",
+    "if \"%OPT%\"==\"1\" goto run_visible",
+    "if \"%OPT%\"==\"2\" goto install_startup",
+    "if \"%OPT%\"==\"3\" goto uninstall_startup",
+    "if \"%OPT%\"==\"4\" exit /b 0",
+    "goto menu",
+    "",
+    ":run_visible",
+    "cls",
+    "echo Iniciando puente de impresion... (Puedes minimizar esta ventana)",
+    "echo.",
+    ":loop_visible",
+    "node \"%~dp0agent.js\"",
+    "echo.",
+    "echo [!] El puente se detuvo. Reconectando en 5 segundos... (Ctrl+C para cerrar)",
+    "timeout /t 5 /nobreak >nul",
+    "goto loop_visible",
+    "",
+    ":run_silent",
+    "node \"%~dp0agent.js\"",
+    "timeout /t 5 /nobreak >nul",
+    "goto run_silent",
+    "",
+    ":install_startup",
+    "echo.",
+    "echo Configurando inicio automatico silencioso con Windows...",
+    "powershell -NoProfile -ExecutionPolicy Bypass -Command ^",
+    "  \"$startup = [Environment]::GetFolderPath('Startup'); ^",
+    "   $vbsPath = Join-Path '%~dp0' '.run-hidden.vbs'; ^",
+    "   $cmd = 'CreateObject(\"WScript.Shell\").Run \"\"\"%~dp0SamaPos-Impresora.bat\"\" --silent\", 0, False'; ^",
+    "   Set-Content -Path $vbsPath -Value $cmd -Encoding ASCII; ^",
+    "   $ws = New-Object -ComObject WScript.Shell; ^",
+    "   $sc = $ws.CreateShortcut((Join-Path $startup 'SamaPos-Impresora.lnk')); ^",
+    "   $sc.TargetPath = 'wscript.exe'; ^",
+    "   $sc.Arguments = '\"' + $vbsPath + '\"'; ^",
+    "   $sc.WorkingDirectory = '%~dp0'; ^",
+    "   $sc.Save(); ^",
+    "   Start-Process wscript.exe -ArgumentList ('\"' + $vbsPath + '\"')\"",
+    "echo.",
+    "echo [OK] Listo! El puente ya esta corriendo en segundo plano y",
+    "echo      arrancara solo cada vez que enciendas Windows.",
+    "echo      Revisa en Configuracion ^> Impresoras del POS que salga 'Conectado'.",
+    "echo.",
+    "pause",
+    "goto menu",
+    "",
+    ":uninstall_startup",
+    "echo.",
+    "echo Deteniendo puente y quitando inicio automatico...",
+    "powershell -NoProfile -ExecutionPolicy Bypass -Command ^",
+    "  \"Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*agent.js*' -or $_.CommandLine -like '*SamaPos-Impresora.bat*--silent*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; ^",
+    "   $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'SamaPos-Impresora.lnk'; ^",
+    "   if (Test-Path $lnk) { Remove-Item $lnk -Force }\"",
+    "echo [OK] Puente detenido e inicio automatico desactivado.",
+    "echo.",
+    "pause",
+    "goto menu",
+    "",
+  ].join("\r\n");
+}
+
+function buildWindowsZip({ serverUrl, secret, restaurantName }) {
+  const safeFolder =
+    "SamaPos-Impresora-" +
+    String(restaurantName || "POS")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-zA-Z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 28);
+
+  const configJson = JSON.stringify(
+    {
+      serverUrl,
+      agentSecret: secret,
+      agentName: `Caja Windows (${restaurantName})`,
+      restaurantName,
+    },
+    null,
+    2
+  );
+
+  const agentSource = getAgentSourceCode();
+  const launcherBat = buildWindowsLauncherBat(restaurantName);
+
+  return {
+    filename: `${safeFolder}.zip`,
+    buffer: createZipBuffer([
+      { name: `${safeFolder}/SamaPos-Impresora.bat`, data: launcherBat },
+      { name: `${safeFolder}/agent.js`, data: agentSource },
+      { name: `${safeFolder}/config.json`, data: configJson + "\n" },
+    ]),
+  };
+}
+
+function buildUnixInstallScript({ serverUrl, secret, restaurantName, mode = "unix" }) {
+  const safeName = String(restaurantName || "SamaPos").replace(/["$`\\]/g, "");
+  const isTermux = mode === "termux";
+
+  if (isTermux) {
+    return [
+      "#!/usr/bin/env bash",
+      "set -e",
+      'echo "===================================================="',
+      `echo "  SamaPos Puente de Impresion (Android / Termux)"`,
+      `echo "  Restaurante: ${safeName}"`,
+      'echo "===================================================="',
+      "",
+      "if ! command -v node >/dev/null 2>&1; then",
+      '  echo "[1/3] Instalando Node.js en Termux..."',
+      "  pkg update -y && pkg install -y nodejs",
+      "fi",
+      "",
+      'DIR="$HOME/samapos-impresora"',
+      'mkdir -p "$DIR"',
+      'echo "[2/3] Descargando puente preconfigurado..."',
+      `curl -fsSL "${serverUrl}/api/print-agent/agent.js?secret=${encodeURIComponent(secret)}" -o "$DIR/agent.js"`,
+      `cat > "$DIR/config.json" <<'EOF'`,
+      JSON.stringify(
+        {
+          serverUrl,
+          agentSecret: secret,
+          agentName: `Android Termux (${safeName})`,
+          restaurantName: safeName,
+        },
+        null,
+        2
+      ),
+      "EOF",
+      "",
+      'if command -v termux-wake-lock >/dev/null 2>&1; then',
+      "  termux-wake-lock || true",
+      "fi",
+      "",
+      'echo "[3/3] Iniciando puente de impresion..."',
+      'echo "Deja Termux abierto o en segundo plano. Ctrl+C para detener."',
+      'exec node "$DIR/agent.js"',
+      "",
+    ].join("\n");
+  }
+
+  return [
+    "#!/usr/bin/env bash",
+    "set -e",
+    'echo "===================================================="',
+    `echo "  SamaPos Puente de Impresion (Linux / Raspberry Pi / Mac)"`,
+    `echo "  Restaurante: ${safeName}"`,
+    'echo "===================================================="',
+    "",
+    "if ! command -v node >/dev/null 2>&1; then",
+    '  echo "[!] Node.js no esta instalado."',
+    '  echo "    En Debian/Ubuntu/Raspberry Pi ejecuta: curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash - && sudo apt-get install -y nodejs"',
+    '  echo "    En macOS: brew install node"',
+    "  exit 1",
+    "fi",
+    "",
+    'DIR="$HOME/samapos-impresora"',
+    'mkdir -p "$DIR"',
+    'echo "[1/3] Descargando puente ligero (0 dependencias)..."',
+    `curl -fsSL "${serverUrl}/api/print-agent/agent.js?secret=${encodeURIComponent(secret)}" -o "$DIR/agent.js"`,
+    "",
+    'echo "[2/3] Guardando configuracion del restaurante..."',
+    `cat > "$DIR/config.json" <<'EOF'`,
+    JSON.stringify(
+      {
+        serverUrl,
+        agentSecret: secret,
+        agentName: `Equipo Local (${safeName})`,
+        restaurantName: safeName,
+      },
+      null,
+      2
+    ),
+    "EOF",
+    "",
+    'if command -v systemctl >/dev/null 2>&1 && [ "$(id -u)" -eq 0 ]; then',
+    '  echo "[3/3] Instalando servicio automatico systemd..."',
+    '  NODE_BIN="$(command -v node)"',
+    '  cat > /etc/systemd/system/samapos-impresora.service <<UNIT',
+    "[Unit]",
+    `Description=SamaPos Puente de Impresion (${safeName})`,
+    "After=network-online.target",
+    "Wants=network-online.target",
+    "",
+    "[Service]",
+    "Type=simple",
+    'WorkingDirectory=$DIR',
+    'ExecStart=$NODE_BIN $DIR/agent.js',
+    "Restart=always",
+    "RestartSec=5",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
+    "UNIT",
+    "  sed -i \"s|\\$DIR|$DIR|g; s|\\$NODE_BIN|$NODE_BIN|g\" /etc/systemd/system/samapos-impresora.service",
+    "  systemctl daemon-reload",
+    "  systemctl enable --now samapos-impresora.service",
+    '  echo "[OK] Servicio instalado y corriendo! Revisa Configuracion > Impresoras en el POS."',
+    "else",
+    '  echo "[3/3] Iniciando puente en segundo plano..."',
+    '  pkill -f "$DIR/agent.js" >/dev/null 2>&1 || true',
+    '  nohup node "$DIR/agent.js" > "$DIR/agent.log" 2>&1 &',
+    "  sleep 1",
+    '  echo "[OK] Puente iniciado! Log en: $DIR/agent.log"',
+    '  echo "     (Para instalarlo como servicio automatico en Linux, corre el mismo comando con sudo bash)"',
+    "fi",
+    "",
+  ].join("\n");
+}
+
 module.exports = {
+  getAgentSecret,
+  regenerateAgentSecret,
   validateSecret,
+  validateSecretAsync,
   hasConnectedAgents,
   getConnectedAgentsList,
   getStatus,
+  registerSseAgent,
   registerAgent,
   unregisterAgent,
   getPendingJobs,
+  dispatchPendingJobsToAgent,
   dispatchPendingJobsToSocket,
   emitNewJob,
   ackJob,
   waitForJobAck,
+  getAgentSourceCode,
+  getRestaurantName,
+  getPublicBaseUrl,
+  buildWindowsZip,
+  buildUnixInstallScript,
 };

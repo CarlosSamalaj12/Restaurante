@@ -14,13 +14,17 @@ function initSocket(ioInstance) {
       socket.handshake?.auth?.token ||
       socket.handshake?.headers?.["x-print-agent-secret"];
 
-    if (token && printAgentService.validateSecret(token)) {
-      printAgentService.registerAgent(socket, socket.handshake.auth || {});
+    if (token) {
+      Promise.resolve(printAgentService.validateSecretAsync(token))
+        .then((ok) => {
+          if (ok) printAgentService.registerAgent(socket, socket.handshake.auth || {});
+        })
+        .catch(() => {});
     }
 
     // Registro explícito vía evento por si el cliente conecta primero y se registra después
     socket.on("print_agent:register", (data = {}) => {
-      printAgentService.registerAgent(socket, data);
+      Promise.resolve(printAgentService.registerAgent(socket, data)).catch(() => {});
     });
 
     // Confirmación de ejecución de impresión desde el agente local (solo sockets autenticados como agente)

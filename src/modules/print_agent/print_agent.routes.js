@@ -1,26 +1,35 @@
 // src/modules/print_agent/print_agent.routes.js
-// Endpoints HTTP para comunicación y fallback del Print Agent
+// Endpoints HTTP y SSE para el Puente de Impresión Local (VPS <-> LAN)
 
 const express = require("express");
 const router = express.Router();
 const printAgentService = require("./print_agent.service");
+const authService = require("../auth/auth.service");
 
-function requireAgentSecret(req, res, next) {
-  const secret =
-    req.headers["x-print-agent-secret"] ||
-    req.query.secret ||
-    req.body?.secret;
+const requireAuth = authService.requireAuth();
+const requireSuperadmin = authService.requireSuperadmin();
 
-  if (!printAgentService.validateSecret(secret)) {
-    return res.status(401).json({
-      ok: false,
-      error: "No autorizado: x-print-agent-secret inválido o ausente",
-    });
+async function requireAgentSecret(req, res, next) {
+  try {
+    const secret =
+      req.headers["x-print-agent-secret"] ||
+      req.query.secret ||
+      req.body?.secret;
+
+    const valid = await printAgentService.validateSecretAsync(secret);
+    if (!valid) {
+      return res.status(401).json({
+        ok: false,
+        error: "No autorizado: clave del puente de impresión inválida o ausente",
+      });
+    }
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 }
 
-// 1. Obtener estado general del Print Agent (Público / Diagnóstico)
+// 1. Estado general del Puente de Impresión (Público / Diagnóstico)
 router.get("/status", (_req, res) => {
   res.json({
     ok: true,
@@ -28,7 +37,17 @@ router.get("/status", (_req, res) => {
   });
 });
 
-// 2. Obtener trabajos pendientes de impresión (Requiere secret)
+// 2. Stream SSE en tiempo real para el puente ligero (0 dependencias)
+router.get("/stream", requireAgentSecret, (req, res) => {
+  const meta = {
+    agentId: req.query.agentId || req.headers["x-print-agent-id"],
+    agentName: req.query.agentName || req.headers["x-print-agent-name"],
+    platform: req.query.platform || req.headers["x-print-agent-platform"],
+  };
+  printAgentService.registerSseAgent(req, res, meta);
+});
+
+// 3. Obtener trabajos pendientes (Respaldo HTTP / reconexión)
 router.get("/pending", requireAgentSecret, async (req, res, next) => {
   try {
     const limit = Number(req.query.limit) || 50;
@@ -47,6 +66,7 @@ router.get("/pending", requireAgentSecret, async (req, res, next) => {
           printerTarget: j.printer_target,
           printerIp: j.printer_ip,
           printerPort: j.printer_port || 9100,
+          rawBase64: payload?.rawBase64 || null,
           payloadData: payload,
           attempts: j.attempts,
           createdAt: j.created_at,
@@ -58,7 +78,7 @@ router.get("/pending", requireAgentSecret, async (req, res, next) => {
   }
 });
 
-// 3. Confirmar ejecución de un trabajo (ACK)
+// 4. Confirmar ejecución de un trabajo (ACK)
 router.post("/ack", requireAgentSecret, async (req, res, next) => {
   try {
     const { jobId, status, errorMessage } = req.body || {};
@@ -67,6 +87,111 @@ router.post("/ack", requireAgentSecret, async (req, res, next) => {
     }
     const result = await printAgentService.ackJob(jobId, status, errorMessage);
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 5. Servir el archivo único agent.js (usado por instaladores Linux/Mac/Termux)
+router.get("/agent.js", requireAgentSecret, (_req, res, next) => {
+  try {
+    const code = printAgentService.getAgentSourceCode();
+    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(code);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 6. Instalador 1-comando para Linux / Raspberry Pi / Mac / Android Termux
+router.get("/install.sh", requireAgentSecret, async (req, res, next) => {
+  try {
+    const secret = await printAgentService.getAgentSecret();
+    const serverUrl = printAgentService.getPublicBaseUrl(req);
+    const restaurantName = await printAgentService.getRestaurantName();
+    const mode = req.query.mode === "termux" ? "termux" : "unix";
+    const script = printAgentService.buildUnixInstallScript({
+      serverUrl,
+      secret,
+      restaurantName,
+      mode,
+    });
+    res.setHeader("Content-Type", "text/x-shellscript; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.send(script);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 7. Configuración y comandos listos para la UI (Solo Superadmin)
+router.get("/setup", requireAuth, requireSuperadmin, async (req, res, next) => {
+  try {
+    const secret = await printAgentService.getAgentSecret();
+    const serverUrl = printAgentService.getPublicBaseUrl(req);
+    const restaurantName = await printAgentService.getRestaurantName();
+    const encodedSecret = encodeURIComponent(secret);
+
+    res.json({
+      ok: true,
+      serverUrl,
+      restaurantName,
+      secret,
+      status: printAgentService.getStatus(),
+      commands: {
+        linux: `curl -fsSL "${serverUrl}/api/print-agent/install.sh?secret=${encodedSecret}" | sudo bash`,
+        mac: `curl -fsSL "${serverUrl}/api/print-agent/install.sh?secret=${encodedSecret}" | bash`,
+        termux: `curl -fsSL "${serverUrl}/api/print-agent/install.sh?mode=termux&secret=${encodedSecret}" | bash`,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 8. Regenerar clave única de este restaurante (Solo Superadmin)
+router.post("/regenerate-secret", requireAuth, requireSuperadmin, async (req, res, next) => {
+  try {
+    const secret = await printAgentService.regenerateAgentSecret();
+    const serverUrl = printAgentService.getPublicBaseUrl(req);
+    const restaurantName = await printAgentService.getRestaurantName();
+    const encodedSecret = encodeURIComponent(secret);
+
+    res.json({
+      ok: true,
+      serverUrl,
+      restaurantName,
+      secret,
+      status: printAgentService.getStatus(),
+      commands: {
+        linux: `curl -fsSL "${serverUrl}/api/print-agent/install.sh?secret=${encodedSecret}" | sudo bash`,
+        mac: `curl -fsSL "${serverUrl}/api/print-agent/install.sh?secret=${encodedSecret}" | bash`,
+        termux: `curl -fsSL "${serverUrl}/api/print-agent/install.sh?mode=termux&secret=${encodedSecret}" | bash`,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 9. Descarga directa del ZIP preconfigurado para Windows (Solo Superadmin)
+router.get("/download/windows", requireAuth, requireSuperadmin, async (req, res, next) => {
+  try {
+    const secret = await printAgentService.getAgentSecret();
+    const serverUrl = printAgentService.getPublicBaseUrl(req);
+    const restaurantName = await printAgentService.getRestaurantName();
+
+    const { filename, buffer } = printAgentService.buildWindowsZip({
+      serverUrl,
+      secret,
+      restaurantName,
+    });
+
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(buffer);
   } catch (err) {
     next(err);
   }

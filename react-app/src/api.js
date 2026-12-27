@@ -309,6 +309,40 @@ export const api = {
   getPrinterRoutingMode: () => request('/settings/printers/mode'),
   setPrinterRoutingMode: (mode) => request(`/settings/printers/mode?mode=${encodeURIComponent(mode)}`, { method: 'PUT', body: { mode } }),
   getPrinters: () => request('/settings/printers'),
+  getPrintBridgeSetup: () => request('/print-agent/setup'),
+  regeneratePrintBridgeSecret: () => request('/print-agent/regenerate-secret', { method: 'POST' }),
+  downloadWindowsPrintBridge: async () => {
+    const token = tokenStorage.getToken();
+    const serial = getOrCreateSerial();
+    const response = await fetch(`${API_BASE}/print-agent/download/windows`, {
+      credentials: 'include',
+      headers: {
+        'X-Terminal-Serial': serial,
+        ...(token && { 'X-Auth-Token': token }),
+      },
+    });
+    if (!response.ok) {
+      let msg = 'No se pudo descargar el puente de impresión';
+      try {
+        const err = await response.json();
+        if (err?.error) msg = err.error;
+      } catch (_) {}
+      throw new Error(msg);
+    }
+    const disposition = response.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : 'SamaPos-Impresora.zip';
+    const blob = await response.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
+    return { ok: true, filename };
+  },
   createPrinter: (data) => request('/settings/printers', { method: 'POST', body: data }),
   updatePrinter: (printerId, data) => request(`/settings/printers/${printerId}`, { method: 'PUT', body: data }),
   deletePrinter: (printerId) => request(`/settings/printers/${printerId}`, { method: 'DELETE' }),
@@ -722,6 +756,40 @@ export const api = {
     updateKitchenNote: (id, data) => request(`/settings/kitchen-notes/${id}`, { method: 'PUT', body: data }),
     deleteKitchenNote: (id) => request(`/settings/kitchen-notes/${id}`, { method: 'DELETE' }),
     getPrinters: () => request('/settings/printers'),
+  getPrintBridgeSetup: () => request('/print-agent/setup'),
+  regeneratePrintBridgeSecret: () => request('/print-agent/regenerate-secret', { method: 'POST' }),
+  downloadWindowsPrintBridge: async () => {
+    const token = tokenStorage.getToken();
+    const serial = getOrCreateSerial();
+    const response = await fetch(`${API_BASE}/print-agent/download/windows`, {
+      credentials: 'include',
+      headers: {
+        'X-Terminal-Serial': serial,
+        ...(token && { 'X-Auth-Token': token }),
+      },
+    });
+    if (!response.ok) {
+      let msg = 'No se pudo descargar el puente de impresión';
+      try {
+        const err = await response.json();
+        if (err?.error) msg = err.error;
+      } catch (_) {}
+      throw new Error(msg);
+    }
+    const disposition = response.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match ? match[1] : 'SamaPos-Impresora.zip';
+    const blob = await response.blob();
+    const blobUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1500);
+    return { ok: true, filename };
+  },
     createPrinter: (data) => request('/settings/printers', { method: 'POST', body: data }),
     updatePrinter: (printerId, data) => request(`/settings/printers/${printerId}`, { method: 'PUT', body: data }),
     deletePrinter: (printerId) => request(`/settings/printers/${printerId}`, { method: 'DELETE' }),

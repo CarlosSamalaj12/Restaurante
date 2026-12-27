@@ -1,83 +1,97 @@
-// print-agent/agent.js
-// SamaPos Print Agent - Agente de impresión térmica para red local (LAN)
+#!/usr/bin/env node
+/**
+ * SamaPos - Puente de Impresión Local (0 dependencias)
+ *
+ * Conecta tu servidor VPS (Hostinger) con tus impresoras térmicas de red LAN (puerto 9100).
+ * No requiere `npm install` ni `node_modules`. Funciona en Windows, Linux, macOS y Android (Termux).
+ *
+ * Descárgalo ya preconfigurado desde: Configuración > Impresoras > Puente de Impresión Local (VPS).
+ */
 
-const fs = require("fs");
-const path = require("path");
-const http = require("http");
-const https = require("https");
-const { io } = require("socket.io-client");
-const net = require("net");
-const { buildKitchenTicket, buildCustomerReceipt, buildPrecheckTicket, buildTestPage } = require("./builders");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const net = require("node:net");
+const http = require("node:http");
+const https = require("node:https");
 
-// ───────── Bloqueo de Instancia Única ─────────
-// Evita que se abran múltiples agentes en la misma computadora que dupliquen tickets
-const LOCK_PORT = 29199;
+// ───────── 1. Bloqueo de instancia única ─────────
+const LOCK_PORT = Number(process.env.PRINT_AGENT_LOCK_PORT || 29199);
 const lockServer = net.createServer();
-lockServer.once("error", (err) => {
+lockServer.on("error", (err) => {
   if (err.code === "EADDRINUSE") {
-    console.warn("\n=======================================================");
-    console.warn("  [AVISO] Ya hay una instancia de SamaPos Print Agent activa");
-    console.warn("  en esta computadora. Esta nueva instancia se cerrará.");
-    console.warn("=======================================================\n");
+    console.log("[SamaPos Impresora] Ya hay otro puente corriendo en este equipo. Saliendo.");
     process.exit(0);
   }
 });
 lockServer.listen(LOCK_PORT, "127.0.0.1");
 
-// ───────── Cargar Configuración ─────────
-const configPath = path.join(__dirname, "config.json");
-let config = {
-  serverUrl: process.env.SAMAPOS_SERVER_URL || "http://localhost:3000",
-  agentSecret: process.env.PRINT_AGENT_SECRET || "samapos_print_secret_2026",
-  agentName: process.env.PRINT_AGENT_NAME || "Caja Principal - Restaurante",
-  agentId: process.env.PRINT_AGENT_ID || "caja-pos-1",
-  pollIntervalMs: 15000,
-  connectTimeoutMs: 3500,
-  retryAttempts: 2,
-  retryDelayMs: 600,
-};
-
-if (fs.existsSync(configPath)) {
-  try {
-    const raw = fs.readFileSync(configPath, "utf8");
-    config = { ...config, ...JSON.parse(raw) };
-  } catch (err) {
-    console.warn("[CONFIG] No se pudo leer config.json, usando valores por defecto:", err.message);
+// ───────── 2. Carga de configuración ─────────
+function loadConfig() {
+  const cfgPath = path.join(__dirname, "config.json");
+  let fileCfg = {};
+  if (fs.existsSync(cfgPath)) {
+    try {
+      fileCfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    } catch (e) {
+      console.error("[ERROR] config.json inválido:", e.message);
+      process.exit(1);
+    }
   }
+
+  const serverUrl = String(
+    process.env.SAMAPOS_SERVER_URL || fileCfg.serverUrl || ""
+  )
+    .trim()
+    .replace(/\/+$/, "");
+
+  const agentSecret = String(
+    process.env.PRINT_AGENT_SECRET || fileCfg.agentSecret || ""
+  ).trim();
+
+  const platformName = `${os.platform()}/${os.arch()}`;
+  const hostname = os.hostname() || "equipo-local";
+
+  return {
+    serverUrl,
+    agentSecret,
+    agentName: String(process.env.PRINT_AGENT_NAME || fileCfg.agentName || `Caja (${hostname})`),
+    agentId: String(process.env.PRINT_AGENT_ID || fileCfg.agentId || `bridge-${hostname}`).slice(0, 64),
+    restaurantName: String(fileCfg.restaurantName || "SamaPos"),
+    platform: platformName,
+    connectTimeoutMs: Number(fileCfg.connectTimeoutMs) || 3500,
+    retryAttempts: Number(fileCfg.retryAttempts) || 2,
+  };
 }
 
-// ───────── Cargar Drivers ESC/POS ─────────
-let escpos = null;
-let Network = null;
-try {
-  escpos = require("escpos");
-  Network = require("escpos-network");
-  escpos.Network = Network;
-} catch (e) {
-  console.error("[ERROR CRÍTICO] Librería escpos o escpos-network no encontrada.");
-  console.error("Ejecute 'npm install' en la carpeta print-agent para instalar dependencias.");
+const config = loadConfig();
+
+if (!config.serverUrl || !config.agentSecret) {
+  console.error("================================================================");
+  console.error("  [ERROR] Falta configurar serverUrl o agentSecret en config.json");
+  console.error("  Descarga el paquete preconfigurado desde Configuración > Impresoras");
+  console.error("================================================================");
   process.exit(1);
 }
 
-// ───────── Cola Serializada de Trabajos ─────────
+// ───────── 3. Cola serializada en memoria ─────────
 const jobQueue = [];
 const processedJobIds = new Set();
-let isProcessingQueue = false;
+let isProcessing = false;
+
+function rememberJobId(id) {
+  processedJobIds.add(id);
+  if (processedJobIds.size > 500) {
+    const first = processedJobIds.values().next().value;
+    processedJobIds.delete(first);
+  }
+}
 
 function enqueueJob(job) {
-  if (!job) return;
-  const id = Number(job.jobId) || Date.now();
-  job.jobId = id;
-
-  // Si ya se procesó o se está procesando, ignorar inmediatamente
+  if (!job || !job.jobId) return;
+  const id = Number(job.jobId);
   if (processedJobIds.has(id)) return;
-
-  // Si ya está esperando en cola, ignorar
-  const exists = jobQueue.some((q) => Number(q.jobId) === id);
-  if (exists) return;
-
-  // Registrar de inmediato en el Set para blindar contra cualquier llegada concurrente
-  processedJobIds.add(id);
+  if (jobQueue.some((j) => Number(j.jobId) === id)) return;
 
   if (job.jobType === "test") {
     jobQueue.unshift(job);
@@ -87,346 +101,283 @@ function enqueueJob(job) {
   processQueue();
 }
 
-async function processQueue() {
-  if (isProcessingQueue) return;
-  isProcessingQueue = true;
-
-  while (jobQueue.length > 0) {
-    const job = jobQueue.shift();
-    try {
-      await executePrintJob(job);
-      processedJobIds.add(Number(job.jobId));
-      // Mantener set acotado a los últimos 500 IDs
-      if (processedJobIds.size > 500) {
-        const oldest = Array.from(processedJobIds).slice(0, 100);
-        oldest.forEach((id) => processedJobIds.delete(id));
-      }
-    } catch (err) {
-      console.error(`[COLA] Excepción procesando trabajo #${job.jobId}:`, err.message);
-    }
-  }
-
-  isProcessingQueue = false;
+// ───────── 4. Envío RAW TCP a impresora LAN (puerto 9100) ─────────
+function buildFallbackTicket(job) {
+  const lines = [
+    "\x1b@",
+    "\x1ba\x01",
+    "SAMAPOS - TICKET\n",
+    "--------------------------------\n",
+    `Trabajo #${job.jobId} (${job.jobType || "ticket"})\n`,
+    `Destino: ${job.printerTarget || job.printerIp}\n`,
+    `${new Date().toLocaleString()}\n`,
+    "\n\n\n\x1dV\x41\x03",
+  ];
+  return Buffer.from(lines.join(""), "ascii");
 }
 
-// ───────── Envío Directo a la Impresora Térmica en LAN ─────────
-function sendToThermalPrinter(ip, port, builder) {
+function sendRawTcp(ip, port, buffer, timeoutMs) {
   return new Promise((resolve, reject) => {
-    const connectTimeoutMs = Number(config.connectTimeoutMs) || 3500;
-    const device = new escpos.Network(ip, Number(port) || 9100, {
-      timeout: connectTimeoutMs,
-    });
-    const printer = new escpos.Printer(device, { encoding: "CP850" });
+    const socket = new net.Socket();
     let settled = false;
 
-    const cleanupTimer = () => {
-      if (hardTimer) {
-        clearTimeout(hardTimer);
-        hardTimer = null;
-      }
-    };
-
-    const fail = (err) => {
+    const finish = (err) => {
       if (settled) return;
       settled = true;
-      cleanupTimer();
       try {
-        if (device.device && typeof device.device.destroy === "function") {
-          device.device.destroy();
-        }
-        device.close(() => {});
+        socket.destroy();
       } catch (_) {}
-      reject(err);
+      if (err) reject(err);
+      else resolve();
     };
 
-    const ok = () => {
-      if (settled) return;
-      settled = true;
-      cleanupTimer();
-      resolve();
-    };
+    socket.setTimeout(timeoutMs);
 
-    // Timeout estricto de conexión/impresión para evitar que una impresora apagada congele la cola
-    let hardTimer = setTimeout(() => {
-      fail(new Error(`Timeout (${connectTimeoutMs}ms) conectando a la impresora ${ip}:${port}`));
-    }, connectTimeoutMs + 1500);
+    socket.on("timeout", () => {
+      finish(new Error(`Tiempo de espera agotado conectando a ${ip}:${port}`));
+    });
 
-    try {
-      device.open((openErr) => {
-        if (openErr) {
-          return fail(new Error(`No se pudo conectar a la impresora ${ip}:${port} — ${openErr.message || openErr}`));
-        }
-        try {
-          if (typeof printer.setCharacterCodeTable === "function") {
-            try { printer.setCharacterCodeTable(2); } catch (_) {}
-          }
-          const built = builder(printer);
-          const finalPrinter = built && typeof built.close === "function" ? built : printer;
+    socket.on("error", (err) => {
+      finish(new Error(`No se pudo conectar a ${ip}:${port} (${err.code || err.message})`));
+    });
 
-          finalPrinter.flush((flushErr) => {
-            if (flushErr) {
-              return fail(new Error(`Error enviando datos a ${ip}:${port} — ${flushErr.message || flushErr}`));
-            }
-            // Esperar 400ms para permitir vaciado del búfer de la impresora y corte de guillotina
-            setTimeout(() => {
-              try {
-                if (device.device && typeof device.device.end === "function") {
-                  device.device.end();
-                } else if (typeof device.close === "function") {
-                  device.close(() => {});
-                }
-              } catch (_) {}
-              ok();
-            }, 400);
-          });
-        } catch (builderErr) {
-          fail(new Error(`Error construyendo ticket ESC/POS: ${builderErr.message || builderErr}`));
-        }
+    socket.connect(Number(port) || 9100, ip, () => {
+      socket.write(buffer, (writeErr) => {
+        if (writeErr) return finish(new Error(`Error enviando datos: ${writeErr.message}`));
+        // Pausa breve para que el hardware térmico vacíe el buffer y corte el papel
+        setTimeout(() => {
+          try {
+            socket.end();
+          } catch (_) {}
+          finish(null);
+        }, 350);
       });
-    } catch (ex) {
-      fail(new Error(`Excepción abriendo socket a la impresora: ${ex.message || ex}`));
-    }
+    });
   });
 }
 
-async function executePrintJob(job) {
-  const { jobId, jobType, printerTarget, printerIp, printerPort, payloadData } = job;
-  const targetIp = printerIp;
-  const targetPort = printerPort || 9100;
+async function printJobWithRetry(job) {
+  const ip = job.printerIp;
+  const port = Number(job.printerPort) || 9100;
+  if (!ip) throw new Error("Trabajo sin IP de impresora");
 
-  console.log(`\n--------------------------------------------------`);
-  console.log(`[IMPRESIÓN] Procesando trabajo #${jobId} (${jobType}) -> ${printerTarget} (${targetIp}:${targetPort})`);
+  const rawBase64 = job.rawBase64 || job.payloadData?.rawBase64 || null;
+  const buffer = rawBase64 ? Buffer.from(rawBase64, "base64") : buildFallbackTicket(job);
 
-  if (!targetIp) {
-    const err = "Impresora sin dirección IP asignada";
-    console.error(`[ERROR] Trabajo #${jobId} cancelado: ${err}`);
-    await sendAck(jobId, "failed", err);
-    return;
-  }
-
-  // Seleccionar generador de ticket
-  let builder = null;
-  const payload = payloadData || {};
-
-  if (jobType === "kitchen_ticket") {
-    builder = buildKitchenTicket(
-      payload.ticket || {},
-      payload.center || { name: printerTarget, printer_ip: targetIp, printer_port: targetPort },
-      payload.account || {},
-      payload.copyInfo || null
-    );
-  } else if (jobType === "customer_receipt") {
-    builder = buildCustomerReceipt(
-      payload.receipt || {},
-      payload.restaurant || {},
-      payload.copyInfo || null
-    );
-  } else if (jobType === "precheck") {
-    builder = buildPrecheckTicket(
-      payload.data || payload,
-      payload.businessProfile || {}
-    );
-  } else if (jobType === "test") {
-    builder = buildTestPage(
-      payload.target || {
-        printer_name: printerTarget,
-        printer_ip: targetIp,
-        printer_port: targetPort,
-      }
-    );
-  } else {
-    // Si no coincide, intentar comanda por defecto si hay items o recibo
-    if (payload.ticket) {
-      builder = buildKitchenTicket(payload.ticket, payload.center, payload.account, payload.copyInfo);
-    } else {
-      builder = buildTestPage({ printer_name: printerTarget, printer_ip: targetIp, printer_port: targetPort });
-    }
-  }
-
-  // Intentos con reintento
   let lastError = null;
-  const maxAttempts = Number(config.retryAttempts) || 2;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  for (let attempt = 1; attempt <= config.retryAttempts; attempt++) {
     try {
-      console.log(`[LAN] Enviando datos a ${targetIp}:${targetPort} (Intento ${attempt}/${maxAttempts})...`);
-      await sendToThermalPrinter(targetIp, targetPort, builder);
-      console.log(`[ÉXITO] ¡Ticket #${jobId} impreso correctamente en ${printerTarget}!`);
-      await sendAck(jobId, "success");
+      await sendRawTcp(ip, port, buffer, config.connectTimeoutMs);
       return;
-    } catch (e) {
-      lastError = e;
-      console.warn(`[FALLO TEMPORAL] Intento ${attempt} falló: ${e.message}`);
-      if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, Number(config.retryDelayMs) || 600));
+    } catch (err) {
+      lastError = err;
+      if (attempt < config.retryAttempts) {
+        await new Promise((r) => setTimeout(r, 450));
       }
     }
   }
-
-  const finalError = lastError?.message || "Fallo de conexión con la impresora";
-  console.error(`[FALLO DEFINITIVO] No se pudo imprimir trabajo #${jobId}: ${finalError}`);
-  await sendAck(jobId, "failed", finalError);
+  throw lastError || new Error("Fallo de impresión");
 }
 
-// ───────── Enviar ACK (Confirmación) al Servidor ─────────
-async function sendAck(jobId, status, errorMessage = null) {
-  // 1. Intentar por WebSocket si está conectado
-  if (socket && socket.connected) {
-    socket.emit("print:ack", { jobId, status, errorMessage });
-    return;
-  }
+// ───────── 5. HTTP ACK al VPS ─────────
+function postJson(urlStr, bodyObj) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(urlStr);
+    const lib = u.protocol === "https:" ? https : http;
+    const payload = Buffer.from(JSON.stringify(bodyObj), "utf8");
 
-  // 2. Fallback HTTP si el WebSocket no está conectado
-  try {
-    const url = new URL("/api/print-agent/ack", config.serverUrl);
-    const bodyData = JSON.stringify({ jobId, status, errorMessage });
-    const isHttps = url.protocol === "https:";
-    const transport = isHttps ? https : http;
-
-    const req = transport.request(
-      url,
+    const req = lib.request(
       {
+        hostname: u.hostname,
+        port: u.port || (u.protocol === "https:" ? 443 : 80),
+        path: u.pathname + u.search,
         method: "POST",
+        timeout: 8000,
         headers: {
           "Content-Type": "application/json",
-          "Content-Length": Buffer.byteLength(bodyData),
+          "Content-Length": payload.length,
           "x-print-agent-secret": config.agentSecret,
         },
-        timeout: 5000,
       },
       (res) => {
-        res.resume(); // Consumir respuesta
+        res.resume();
+        resolve(res.statusCode);
       }
     );
-
-    req.on("timeout", () => {
-      req.destroy(new Error("ACK HTTP timeout"));
-    });
-
-    req.on("error", (e) => {
-      console.warn(`[ACK HTTP] No pude enviar ACK por HTTP para #${jobId}:`, e.message);
-    });
-
-    req.write(bodyData);
-    req.end();
-  } catch (err) {
-    console.warn(`[ACK] Error enviando ACK:`, err.message);
-  }
-}
-
-// ───────── Polling de Respaldo (HTTP Poller) ─────────
-async function pollPendingJobs() {
-  try {
-    const url = new URL("/api/print-agent/pending?limit=20", config.serverUrl);
-    const isHttps = url.protocol === "https:";
-    const transport = isHttps ? https : http;
-
-    const req = transport.request(
-      url,
-      {
-        method: "GET",
-        headers: {
-          "x-print-agent-secret": config.agentSecret,
-        },
-        timeout: 7000,
-      },
-      (res) => {
-        let raw = "";
-        res.on("data", (chunk) => (raw += chunk));
-        res.on("end", () => {
-          if (res.statusCode === 200) {
-            try {
-              const data = JSON.parse(raw);
-              if (Array.isArray(data.jobs) && data.jobs.length > 0) {
-                console.log(`[POLLER] Se encontraron ${data.jobs.length} trabajos pendientes en cola.`);
-                for (const job of data.jobs) {
-                  enqueueJob(job);
-                }
-              }
-            } catch (_) {}
-          }
-        });
-      }
-    );
-
     req.on("timeout", () => {
       req.destroy();
+      reject(new Error("ACK timeout"));
     });
-
-    req.on("error", () => {
-      // Silencioso en caso de caída temporal de red
-    });
-
+    req.on("error", reject);
+    req.write(payload);
     req.end();
-  } catch (_) {}
+  });
 }
 
-// ───────── Cliente Socket.IO ─────────
-console.log("======================================================");
-console.log("       SAMAPOS PRINT AGENT - PUENTE DE RED LAN        ");
-console.log("======================================================");
-console.log(`Servidor POS:  ${config.serverUrl}`);
-console.log(`Nombre Agente: ${config.agentName} (${config.agentId})`);
-console.log(`Estado:        Iniciando conexión WebSocket...`);
-console.log("======================================================\n");
-
-const socket = io(config.serverUrl, {
-  auth: {
-    token: config.agentSecret,
-    agentName: config.agentName,
-    agentId: config.agentId,
-  },
-  reconnection: true,
-  reconnectionDelay: 2000,
-  reconnectionDelayMax: 10000,
-  timeout: 10000,
-});
-
-socket.on("connect", () => {
-  console.log(`\n>>> [ONLINE] Conectado exitosamente al servidor SamaPos (${config.serverUrl})`);
-  console.log(`>>> Listo para recibir comandas y recibos en tiempo real.\n`);
-  // Buscar trabajos pendientes de inmediato (por si se perdieron mientras estaba offline)
-  pollPendingJobs();
-});
-
-socket.on("print_agent:registered", (data) => {
-  console.log(`[REGISTRO] Agente registrado con éxito en el servidor. Hora server: ${data.serverTime}`);
-});
-
-socket.on("print_agent:error", (data) => {
-  console.error(`[ERROR AUTORIZACIÓN] El servidor rechazó la conexión: ${data?.message}`);
-  console.error(`Verifique que 'agentSecret' en config.json coincida con PRINT_AGENT_SECRET del servidor.`);
-});
-
-socket.on("print:new_job", (job) => {
-  console.log(`[EVENTO] Nuevo trabajo recibido vía Socket.IO: #${job.jobId} (${job.jobType})`);
-  enqueueJob(job);
-});
-
-socket.on("disconnect", (reason) => {
-  console.warn(`[DESCONECTADO] Conexión perdida con el servidor (${reason}). Reintentando automáticamente...`);
-});
-
-socket.on("connect_error", (err) => {
-  console.warn(`[RECONECTANDO] No se pudo conectar a ${config.serverUrl}: ${err.message}`);
-});
-
-// Iniciar chequeo periódico como respaldo (failsafe solo si el WebSocket está desconectado)
-const pollInterval = Math.max(Number(config.pollIntervalMs) || 20000, 10000);
-setInterval(() => {
-  if (!socket || !socket.connected) {
-    pollPendingJobs();
+async function sendAck(jobId, status, errorMessage = null) {
+  try {
+    await postJson(`${config.serverUrl}/api/print-agent/ack`, {
+      jobId,
+      status,
+      errorMessage,
+    });
+  } catch (err) {
+    console.warn(`[ACK] No pude confirmar trabajo #${jobId}:`, err.message);
   }
-}, pollInterval);
+}
 
-// Cierre limpio
+async function processQueue() {
+  if (isProcessing) return;
+  isProcessing = true;
+  try {
+    while (jobQueue.length > 0) {
+      const job = jobQueue.shift();
+      const id = Number(job.jobId);
+      const label = `${job.printerTarget || job.printerIp} (${job.printerIp}:${job.printerPort || 9100})`;
+      console.log(`[IMPRIMIENDO] #${id} (${job.jobType || "ticket"}) -> ${label}`);
+      try {
+        await printJobWithRetry(job);
+        rememberJobId(id);
+        console.log(`[OK] #${id} impreso correctamente.`);
+        await sendAck(id, "success", null);
+      } catch (err) {
+        console.error(`[ERROR] #${id} falló: ${err.message}`);
+        await sendAck(id, "failed", err.message);
+      }
+    }
+  } finally {
+    isProcessing = false;
+  }
+}
+
+// ───────── 6. Conexión en tiempo real (SSE) con reconexión automática ─────────
+let reconnectDelayMs = 3000;
+let activeReq = null;
+
+function connectStream() {
+  const qs = new URLSearchParams({
+    secret: config.agentSecret,
+    agentId: config.agentId,
+    agentName: config.agentName,
+    platform: config.platform,
+  }).toString();
+
+  const streamUrl = new URL(`${config.serverUrl}/api/print-agent/stream?${qs}`);
+  const lib = streamUrl.protocol === "https:" ? https : http;
+
+  let sseBuffer = "";
+  let currentEvent = "message";
+  let currentData = [];
+
+  const scheduleReconnect = (reason) => {
+    if (activeReq) {
+      try {
+        activeReq.destroy();
+      } catch (_) {}
+      activeReq = null;
+    }
+    const waitSec = Math.round(reconnectDelayMs / 1000);
+    console.warn(`[RECONEXION] ${reason}. Reintentando en ${waitSec}s...`);
+    setTimeout(connectStream, reconnectDelayMs);
+    reconnectDelayMs = Math.min(reconnectDelayMs + 2000, 15000);
+  };
+
+  const req = lib.request(
+    {
+      hostname: streamUrl.hostname,
+      port: streamUrl.port || (streamUrl.protocol === "https:" ? 443 : 80),
+      path: streamUrl.pathname + streamUrl.search,
+      method: "GET",
+      headers: {
+        Accept: "text/event-stream",
+        "Cache-Control": "no-cache",
+        "x-print-agent-secret": config.agentSecret,
+      },
+    },
+    (res) => {
+      if (res.statusCode === 401 || res.statusCode === 403) {
+        console.error("================================================================");
+        console.error("  [ERROR 401] Clave inválida o regenerada en el POS.");
+        console.error("  Descarga de nuevo el paquete desde Configuración > Impresoras.");
+        console.error("================================================================");
+        scheduleReconnect("Clave rechazada por el servidor");
+        return;
+      }
+
+      if (res.statusCode !== 200) {
+        res.resume();
+        scheduleReconnect(`Servidor respondió HTTP ${res.statusCode}`);
+        return;
+      }
+
+      reconnectDelayMs = 3000;
+      res.setEncoding("utf8");
+
+      res.on("data", (chunk) => {
+        sseBuffer += chunk;
+        const lines = sseBuffer.split(/\r?\n/);
+        sseBuffer = lines.pop() || "";
+
+        for (const line of lines) {
+          if (line.startsWith(":")) {
+            // Heartbeat ping
+            continue;
+          }
+          if (line === "") {
+            if (currentData.length > 0) {
+              const raw = currentData.join("\n");
+              try {
+                const parsed = JSON.parse(raw);
+                if (currentEvent === "registered") {
+                  console.log("================================================================");
+                  console.log(`  [CONECTADO] Puente activo para: ${config.restaurantName}`);
+                  console.log(`  VPS:    ${config.serverUrl}`);
+                  console.log(`  Equipo: ${config.agentName} (${config.platform})`);
+                  console.log("  Listo para recibir comandas y tickets de impresoras LAN.");
+                  console.log("================================================================");
+                } else if (currentEvent === "print_job") {
+                  enqueueJob(parsed);
+                }
+              } catch (_) {}
+            }
+            currentEvent = "message";
+            currentData = [];
+            continue;
+          }
+          if (line.startsWith("event:")) {
+            currentEvent = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            currentData.push(line.slice(5).trim());
+          }
+        }
+      });
+
+      res.on("end", () => scheduleReconnect("Conexión cerrada por el servidor"));
+      res.on("error", (err) => scheduleReconnect(`Error en stream: ${err.message}`));
+    }
+  );
+
+  req.on("error", (err) => {
+    scheduleReconnect(`No se pudo conectar al VPS (${err.code || err.message})`);
+  });
+
+  // Timeout de inactividad > 65s (servidor envía ping cada 20s)
+  req.setTimeout(65000, () => {
+    scheduleReconnect("Sin respuesta del servidor (heartbeat timeout)");
+  });
+
+  activeReq = req;
+  req.end();
+}
+
+console.log(`[SamaPos Impresora] Conectando con ${config.serverUrl}...`);
+connectStream();
+
 process.on("SIGINT", () => {
-  console.log("\n[APAGANDO] Deteniendo Print Agent...");
-  if (socket) socket.disconnect();
-  process.exit(0);
-});
-
-process.on("SIGTERM", () => {
-  if (socket) socket.disconnect();
+  console.log("\n[SamaPos Impresora] Cerrando puente...");
+  try {
+    activeReq?.destroy();
+    lockServer.close();
+  } catch (_) {}
   process.exit(0);
 });
