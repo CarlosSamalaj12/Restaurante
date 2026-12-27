@@ -56,8 +56,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // API y WebSockets: Network direct (sin interferencia del SW)
-  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/socket.io')) {
+  // API, WebSockets y version.json: Network direct (sin interferencia del SW)
+  if (
+    url.pathname.startsWith('/api') ||
+    url.pathname.startsWith('/socket.io') ||
+    url.pathname === '/version.json'
+  ) {
     return;
   }
 

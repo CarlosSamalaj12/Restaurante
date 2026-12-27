@@ -23,6 +23,7 @@ import api from '../../api';
 import { useToast } from '../../hooks/useToast';
 import { useMaintenance } from '../../hooks/useMaintenance';
 import { SettingsModal } from './SettingsModal';
+import { APP_VERSION_INFO } from '../../lib/appVersion';
 
 export function VersionMaintenanceSection() {
   const toast = useToast();
@@ -179,14 +180,16 @@ export function VersionMaintenanceSection() {
             <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
               Estado del Servidor
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className={`text-xs font-bold ${
                 isActive ? 'text-amber-600' : isCountingDown ? 'text-rose-600' : 'text-emerald-600'
               }`}>
                 {isActive ? 'En Mantenimiento' : isCountingDown ? `Aviso Activo (${countdownRemaining}s)` : 'En Línea (Normal)'}
               </span>
               <span className="text-slate-300">•</span>
-              <span className="text-xs font-mono font-bold text-slate-700">{currentVersion}</span>
+              <span className="text-xs font-mono font-bold text-slate-700" title={`Commit ${APP_VERSION_INFO.hash}`}>
+                {APP_VERSION_INFO.version}
+              </span>
             </div>
           </div>
         </div>
@@ -331,17 +334,25 @@ export function VersionMaintenanceSection() {
               <Sparkles className="w-5 h-5" />
             </div>
             <span className="text-[11px] font-bold text-sky-700 uppercase tracking-wider block">
-              Versión Activa
+              Build Desplegado (Git)
             </span>
             <h3 className="text-3xl font-extrabold font-mono text-slate-900 mt-1">
-              {currentVersion}
+              {APP_VERSION_INFO.version}
             </h3>
+            <p className="text-[11px] font-mono text-slate-500 mt-1">
+              Commit {APP_VERSION_INFO.hash}
+              {APP_VERSION_INFO.formattedBuildTime ? ` · ${APP_VERSION_INFO.formattedBuildTime}` : ''}
+            </p>
             <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-              Sistema PWA instalable con soporte offline y sincronización en tiempo real vía Socket.IO.
+              Sistema PWA instalable con soporte offline, detección automática de actualizaciones y sincronización vía Socket.IO.
             </p>
           </div>
 
-          <div className="pt-6 border-t border-slate-100 space-y-2 text-xs">
+          <div className="pt-5 border-t border-slate-100 space-y-2 text-xs">
+            <div className="flex justify-between text-slate-500">
+              <span>Release en BD:</span>
+              <span className="text-slate-800 font-mono font-bold">{currentVersion}</span>
+            </div>
             <div className="flex justify-between text-slate-500">
               <span>Modo PWA:</span>
               <span className="text-emerald-700 font-semibold">Instalable</span>

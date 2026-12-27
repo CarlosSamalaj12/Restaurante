@@ -1,5 +1,5 @@
 // Service Worker para SamaPos PWA
-const CACHE_NAME = 'samapos-pwa-v1.1';
+const CACHE_NAME = 'samapos-pwa-v1.0.44-0920e21c-my54l4u7';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -56,8 +56,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // API y WebSockets: Network direct (sin interferencia del SW)
-  if (url.pathname.startsWith('/api') || url.pathname.startsWith('/socket.io')) {
+  // API, WebSockets y version.json: Network direct (sin interferencia del SW)
+  if (
+    url.pathname.startsWith('/api') ||
+    url.pathname.startsWith('/socket.io') ||
+    url.pathname === '/version.json'
+  ) {
     return;
   }
 

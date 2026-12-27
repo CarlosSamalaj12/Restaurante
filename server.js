@@ -282,7 +282,11 @@ if (require("fs").existsSync(reactDistPath)) {
     express.static(reactDistPath, {
       maxAge: 0,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith("index.html") || filePath.endsWith("sw.js")) {
+        if (
+          filePath.endsWith("index.html") ||
+          filePath.endsWith("sw.js") ||
+          filePath.endsWith("version.json")
+        ) {
           res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
         }
         if (filePath.endsWith(".html")) {
@@ -438,6 +442,7 @@ app.use((req, res, next) => {
   const indexPath = path.join(reactDistPath, "index.html");
   if (require("fs").existsSync(indexPath)) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     return res.sendFile(indexPath);
   }
   next();

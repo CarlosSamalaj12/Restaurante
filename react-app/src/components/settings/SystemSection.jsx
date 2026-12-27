@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
+import { APP_VERSION_INFO } from '../../lib/appVersion';
 import {
   Loader2,
   Save
@@ -348,7 +349,10 @@ export function SystemSection({ restaurantName, tipPercent, logoUrl, loginBgUrl,
             </div>
             <div>
               <p className="font-semibold text-gray-900">SamaPos</p>
-              <p className="text-xs text-gray-500">Versión 1.0.0</p>
+              <p className="text-xs text-gray-500 font-mono">
+                {APP_VERSION_INFO.version} · Build {APP_VERSION_INFO.hash}
+                {APP_VERSION_INFO.formattedBuildTime ? ` (${APP_VERSION_INFO.formattedBuildTime})` : ''}
+              </p>
             </div>
           </div>
           <p className="text-sm text-gray-500">

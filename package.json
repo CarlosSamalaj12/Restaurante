@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "build": "npm --prefix react-app run build",
     "dev:all": "concurrently \"node --watch server.js\" \"cd react-app && npm run dev\"",
     "dev:server": "node --watch server.js",
     "dev:client": "cd react-app && npm run dev",

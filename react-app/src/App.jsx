@@ -12,6 +12,7 @@ import { useMaintenance } from './hooks/useMaintenance';
 import { MaintenanceCountdownBanner } from './components/MaintenanceCountdownBanner';
 import { MaintenanceLockScreen } from './components/MaintenanceLockScreen';
 import { SuperadminMaintenanceBar } from './components/SuperadminMaintenanceBar';
+import { AppUpdateWatcher } from './components/AppUpdateWatcher';
 import api from './api';
 import { syncService } from './lib/syncService';
 
@@ -404,6 +405,7 @@ export default function App() {
               <MaintenanceGate>
                 <OfflineBanner />
                 <PendingTerminalsNotification />
+                <AppUpdateWatcher />
                 <ErrorBoundary>
                   <AppContent />
                 </ErrorBoundary>
