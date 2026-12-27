@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { m } from 'framer-motion';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
+import { SettingsModal } from './SettingsModal';
 import {
   Plus,
   Edit,
@@ -40,16 +41,19 @@ export function ModifiersSection({ groups, options, onReload }) {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-4">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
         <h2 className="text-lg font-semibold text-gray-900">
-          {groups.length} grupos de modificadores
+          {groups.length} {groups.length === 1 ? 'grupo de modificadores' : 'grupos de modificadores'}
         </h2>
         <button
-          onClick={() => setShowWizard(true)}
-          className="group bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer"
+          onClick={() => {
+            setEditingGroup(null);
+            setShowWizard(true);
+          }}
+          className="group w-full sm:w-auto justify-center whitespace-nowrap shrink-0 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer"
         >
-          <Plus className="w-4 h-4 transition-transform group-hover:rotate-90 duration-200" />
-          Nuevo Grupo
+          <Plus className="w-4 h-4 shrink-0 transition-transform group-hover:rotate-90 duration-200" />
+          <span>Nuevo Grupo</span>
         </button>
       </div>
 
@@ -74,11 +78,13 @@ export function ModifiersSection({ groups, options, onReload }) {
               animate={{ opacity: 1, y: 0 }}
               className="bg-white rounded-2xl p-4 border border-gray-200/90 shadow-2xs hover:shadow-xs transition-all space-y-3"
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="flex items-start gap-3 flex-1 min-w-0">
-                  <ModifierGroupIconBadge name={group.name} size="md" className="mt-0.5" />
+                  <div className="shrink-0">
+                    <ModifierGroupIconBadge name={group.name} size="md" className="mt-0.5" />
+                  </div>
                   <div className="flex-1 min-w-0">
-                    <h3 className="font-bold text-gray-900 text-sm leading-snug">{group.name}</h3>
+                    <h3 className="font-bold text-gray-900 text-sm leading-snug break-words">{group.name}</h3>
                     
                     {/* Modern Metadata Badges */}
                     <div className="flex items-center gap-2 flex-wrap mt-1.5">
@@ -101,7 +107,7 @@ export function ModifiersSection({ groups, options, onReload }) {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t border-gray-100 sm:border-t-0">
                   <button
                     onClick={() => {
                       setEditingGroup(group);
@@ -162,18 +168,30 @@ export function ModifiersSection({ groups, options, onReload }) {
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => setConfirmDelete(null)}
+        >
           <m.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-white rounded-2xl p-6 w-full max-w-sm mx-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl relative"
           >
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(null)}
+              aria-label="Cerrar"
+              className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
             <div className="text-center">
               <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
                 <Trash2 className="w-8 h-8 text-red-600" />
               </div>
               <h3 className="text-lg font-semibold text-gray-900 mb-2">Eliminar grupo</h3>
-              <p className="text-gray-500 mb-6">
+              <p className="text-gray-500 mb-6 break-words">
                 ¿Estás seguro de eliminar el grupo <strong>{confirmDelete.name}</strong>?
               </p>
               <div className="flex gap-3">
@@ -200,17 +218,20 @@ export function ModifiersSection({ groups, options, onReload }) {
 
 // Modifier Group Wizard Modal
 function ModifierGroupWizard({ editingGroup, options, onClose, onCreated }) {
-  const [form, setForm] = useState({
+  const initialForm = {
     name: editingGroup?.name || '',
     groupType: editingGroup?.group_type || 'multiple',
     minSelect: editingGroup?.min_select ?? 1,
     maxSelect: editingGroup?.max_select ?? 3,
     isMandatory: editingGroup?.is_mandatory || false,
     options: editingGroup ? options.filter(o => o.group_id === editingGroup.id) : []
-  });
+  };
+  const [form, setForm] = useState(initialForm);
+  const initialFormRef = useRef(initialForm);
   const [loading, setLoading] = useState(false);
   const [newOption, setNewOption] = useState('');
   const toast = useToast();
+  const isDirty = JSON.stringify(form) !== JSON.stringify(initialFormRef.current) || newOption.trim().length > 0;
 
   const handleSave = async () => {
     if (!form.name.trim()) {
@@ -294,154 +315,147 @@ function ModifierGroupWizard({ editingGroup, options, onClose, onCreated }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center">
-      <m.div
-        initial={{ y: '100%' }}
-        animate={{ y: 0 }}
-        exit={{ y: '100%' }}
-        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-        className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-3xl max-h-[90vh] overflow-hidden"
-      >
-        <div className="flex justify-center pt-3 pb-2">
-          <div className="w-10 h-1 bg-gray-300 rounded-full" />
-        </div>
-
-        <div className="px-5 pb-3 border-b border-gray-100">
-          <h3 className="font-bold text-gray-900 text-lg">
-            {editingGroup ? 'Editar' : 'Nuevo'} Grupo de Modificadores
-          </h3>
-        </div>
-
-        <div className="p-5 space-y-4 max-h-[60vh] overflow-y-auto">
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Nombre del grupo</label>
-            <input
-              type="text"
-              value={form.name}
-              onChange={e => setForm({ ...form, name: e.target.value })}
-              className="w-full px-4 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-              placeholder="Ej: Salsas"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Tipo</label>
-              <select
-                value={form.groupType}
-                onChange={e => setForm({ ...form, groupType: e.target.value })}
-                className="w-full px-4 py-2 border border-gray-200 rounded-xl"
-              >
-                <option value="multiple">Múltiple</option>
-                <option value="single">Único</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Obligatorio</label>
-              <select
-                value={form.isMandatory ? '1' : '0'}
-                onChange={e => setForm({ ...form, isMandatory: e.target.value === '1' })}
-                className="w-full px-4 py-2 border border-gray-200 rounded-xl"
-              >
-                <option value="1">Sí</option>
-                <option value="0">No</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Mín. selección</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={form.minSelect}
-                onFocus={e => e.target.select()}
-                onChange={e => setForm({ ...form, minSelect: e.target.value === '' ? 0 : Number(e.target.value) })}
-                className="w-full px-4 py-2 border border-gray-200 rounded-xl"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Máx. selección</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={form.maxSelect}
-                onFocus={e => e.target.select()}
-                onChange={e => setForm({ ...form, maxSelect: e.target.value === '' ? 1 : Number(e.target.value) })}
-                className="w-full px-4 py-2 border border-gray-200 rounded-xl"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Opciones</label>
-            <div className="flex gap-2 mb-2">
-              <input
-                type="text"
-                value={newOption}
-                onChange={e => setNewOption(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addOption())}
-                className="flex-1 px-4 py-2 border border-gray-200 rounded-xl"
-                placeholder="Nueva opción"
-              />
-              <button
-                onClick={addOption}
-                className="px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-medium shadow-sm hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
-                title="Agregar opción"
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-2">
-              {form.options.map((opt, i) => (
-                <div key={i} className="flex items-center gap-2 bg-gray-50/90 border border-gray-200/60 rounded-xl p-2.5 shadow-2xs">
-                  <span className="flex-1 text-sm font-medium text-gray-800">{opt.name}</span>
-                  <span className="text-sm font-semibold text-gray-500">Q</span>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    value={opt.price_delta}
-                    onFocus={e => e.target.select()}
-                    onChange={e => {
-                      const val = e.target.value;
-                      if (val === '' || /^\d*\.?\d{0,2}$/.test(val)) {
-                        updateOptionPrice(i, val === '' ? 0 : Number(val));
-                      }
-                    }}
-                    className="w-20 px-2.5 py-1 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                    placeholder="0.00"
-                  />
-                  <button
-                    onClick={() => removeOption(i)}
-                    className="p-1.5 text-rose-500 hover:bg-rose-50 hover:text-rose-700 rounded-lg transition-all hover:scale-110 active:scale-90 cursor-pointer"
-                    title="Eliminar opción"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="p-5 border-t border-gray-100 flex gap-3">
+    <SettingsModal
+      onClose={onClose}
+      title={`${editingGroup ? 'Editar' : 'Nuevo'} Grupo de Modificadores`}
+      isDirty={isDirty}
+      disabled={loading}
+      maxWidth="sm:max-w-md"
+      bodyClassName="p-5 space-y-4"
+      footer={({ requestClose }) => (
+        <div className="flex gap-3">
           <button
-            onClick={onClose}
-            className="flex-1 py-3 bg-gray-100 text-gray-700 font-medium rounded-xl"
+            type="button"
+            onClick={requestClose}
+            disabled={loading}
+            className="flex-1 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-xl transition-colors cursor-pointer"
           >
             Cancelar
           </button>
           <button
+            type="button"
             onClick={handleSave}
             disabled={loading}
-            className="flex-1 py-3 bg-primary-600 text-white font-medium rounded-xl disabled:opacity-50"
+            className="flex-1 py-3 bg-primary-600 hover:bg-primary-700 text-white font-semibold rounded-xl disabled:opacity-50 transition-colors cursor-pointer"
           >
             {loading ? 'Guardando...' : 'Guardar'}
           </button>
         </div>
-      </m.div>
-    </div>
+      )}
+    >
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">Nombre del grupo</label>
+        <input
+          type="text"
+          value={form.name}
+          onChange={e => setForm({ ...form, name: e.target.value })}
+          className="w-full px-4 py-2 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+          placeholder="Ej: Salsas"
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Tipo</label>
+          <select
+            value={form.groupType}
+            onChange={e => setForm({ ...form, groupType: e.target.value })}
+            className="w-full px-3 py-2 border border-gray-200 rounded-xl bg-white"
+          >
+            <option value="multiple">Múltiple</option>
+            <option value="single">Único</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Obligatorio</label>
+          <select
+            value={form.isMandatory ? '1' : '0'}
+            onChange={e => setForm({ ...form, isMandatory: e.target.value === '1' })}
+            className="w-full px-3 py-2 border border-gray-200 rounded-xl bg-white"
+          >
+            <option value="1">Sí</option>
+            <option value="0">No</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Mín. selección</label>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={form.minSelect}
+            onFocus={e => e.target.select()}
+            onChange={e => setForm({ ...form, minSelect: e.target.value === '' ? 0 : Number(e.target.value) })}
+            className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+          />
+        </div>
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Máx. selección</label>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={form.maxSelect}
+            onFocus={e => e.target.select()}
+            onChange={e => setForm({ ...form, maxSelect: e.target.value === '' ? 1 : Number(e.target.value) })}
+            className="w-full px-3 py-2 border border-gray-200 rounded-xl"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-sm font-medium text-gray-700 mb-1">Opciones</label>
+        <div className="flex gap-2 mb-2">
+          <input
+            type="text"
+            value={newOption}
+            onChange={e => setNewOption(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addOption())}
+            className="flex-1 min-w-0 px-3.5 py-2 border border-gray-200 rounded-xl"
+            placeholder="Nueva opción"
+          />
+          <button
+            type="button"
+            onClick={addOption}
+            className="px-4 py-2 shrink-0 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-medium shadow-sm hover:scale-105 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+            title="Agregar opción"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="space-y-2">
+          {form.options.map((opt, i) => (
+            <div key={i} className="flex items-center gap-2 bg-gray-50/90 border border-gray-200/60 rounded-xl p-2.5 shadow-2xs">
+              <span className="flex-1 min-w-0 truncate text-sm font-medium text-gray-800">{opt.name}</span>
+              <span className="text-sm font-semibold text-gray-500 shrink-0">Q</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={opt.price_delta}
+                onFocus={e => e.target.select()}
+                onChange={e => {
+                  const val = e.target.value;
+                  if (val === '' || /^\d*\.?\d{0,2}$/.test(val)) {
+                    updateOptionPrice(i, val === '' ? 0 : Number(val));
+                  }
+                }}
+                className="w-20 shrink-0 px-2.5 py-1 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                placeholder="0.00"
+              />
+              <button
+                type="button"
+                onClick={() => removeOption(i)}
+                className="p-1.5 shrink-0 text-rose-500 hover:bg-rose-50 hover:text-rose-700 rounded-lg transition-all hover:scale-110 active:scale-90 cursor-pointer"
+                title="Eliminar opción"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </SettingsModal>
   );
 }
 

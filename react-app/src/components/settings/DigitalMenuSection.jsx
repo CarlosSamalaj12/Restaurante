@@ -1,7 +1,8 @@
 // react-app/src/components/settings/DigitalMenuSection.jsx
 // Panel administrativo para la gestión de Menús Digitales, Theming, Promociones y Códigos QR
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { SettingsModal } from './SettingsModal';
 import {
   QrCode,
   Sparkles,
@@ -702,15 +703,15 @@ export function DigitalMenuSection({ authUser }) {
   return (
     <div className="space-y-6">
       {/* Cabecera del Módulo con Estado de Licencia */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-        <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-rose-50 border border-rose-200/80 text-rose-600 flex items-center justify-center shadow-xs">
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+        <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 shrink-0 rounded-2xl bg-rose-50 border border-rose-200/80 text-rose-600 flex items-center justify-center shadow-xs">
             <QrCode className="w-6 h-6" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">Menús Digitales y Auto-Comanda</h2>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">Menús Digitales y Auto-Comanda</h2>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 whitespace-nowrap shrink-0">
                 Premium Activo
               </span>
             </div>
@@ -720,12 +721,12 @@ export function DigitalMenuSection({ authUser }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
           {isSuperadmin && (
             <button
               onClick={handleToggleModule}
               disabled={togglingModule}
-              className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold transition shadow-2xs"
+              className="flex-1 sm:flex-none justify-center whitespace-nowrap px-3 py-2.5 sm:py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold transition shadow-2xs cursor-pointer"
               title="Desactivar módulo para la cuenta"
             >
               Desactivar Módulo
@@ -733,72 +734,72 @@ export function DigitalMenuSection({ authUser }) {
           )}
           <button
             onClick={() => handleOpenEditor()}
-            className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm shadow-rose-500/20 active:scale-[0.98] transition"
+            className="flex-1 sm:flex-none justify-center whitespace-nowrap px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm shadow-rose-500/20 active:scale-[0.98] transition cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> Nuevo Menú
+            <Plus className="w-4 h-4 shrink-0" /> Nuevo Menú
           </button>
         </div>
       </div>
 
       {/* Sub-navegación estilo Segmented Control */}
-      <div className="flex flex-wrap items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200 w-fit">
+      <div className="flex items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200 overflow-x-auto scrollbar-none w-full sm:w-fit max-w-full">
         <button
           onClick={() => setActiveTab('menus')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
+          className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'menus'
               ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60 font-bold'
               : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
           }`}
         >
-          <Palette className={`w-4 h-4 ${activeTab === 'menus' ? 'text-rose-600' : 'text-slate-400'}`} />
+          <Palette className={`w-4 h-4 shrink-0 ${activeTab === 'menus' ? 'text-rose-600' : 'text-slate-400'}`} />
           <span>Mis Menús ({menus.length})</span>
         </button>
 
         <button
           onClick={() => setActiveTab('dish-photos')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
+          className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'dish-photos'
               ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60 font-bold'
               : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
           }`}
         >
-          <Utensils className={`w-4 h-4 ${activeTab === 'dish-photos' ? 'text-rose-600' : 'text-slate-400'}`} />
+          <Utensils className={`w-4 h-4 shrink-0 ${activeTab === 'dish-photos' ? 'text-rose-600' : 'text-slate-400'}`} />
           <span>Fotos de Platillos ({allProducts.length})</span>
         </button>
 
         <button
           onClick={() => setActiveTab('promotions')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
+          className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'promotions'
               ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60 font-bold'
               : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
           }`}
         >
-          <Sparkles className={`w-4 h-4 ${activeTab === 'promotions' ? 'text-amber-500' : 'text-slate-400'}`} />
+          <Sparkles className={`w-4 h-4 shrink-0 ${activeTab === 'promotions' ? 'text-amber-500' : 'text-slate-400'}`} />
           <span>Banners & Promociones</span>
         </button>
 
         <button
           onClick={() => setActiveTab('qr-generator')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
+          className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'qr-generator'
               ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60 font-bold'
               : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
           }`}
         >
-          <QrCode className={`w-4 h-4 ${activeTab === 'qr-generator' ? 'text-emerald-600' : 'text-slate-400'}`} />
+          <QrCode className={`w-4 h-4 shrink-0 ${activeTab === 'qr-generator' ? 'text-emerald-600' : 'text-slate-400'}`} />
           <span>Códigos QR & Tags NFC</span>
         </button>
 
         <button
           onClick={() => setActiveTab('translations')}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition ${
+          className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
             activeTab === 'translations'
               ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60 font-bold'
               : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
           }`}
         >
-          <Languages className={`w-4 h-4 ${activeTab === 'translations' ? 'text-blue-600' : 'text-slate-400'}`} />
+          <Languages className={`w-4 h-4 shrink-0 ${activeTab === 'translations' ? 'text-blue-600' : 'text-slate-400'}`} />
           <span>Idiomas & Traducción</span>
           {translationCatalog.products.some((p) => !p.name_en) && (
             <span className="w-2 h-2 rounded-full bg-amber-500 inline-block ml-0.5" title="Hay platillos pendientes de traducir" />
@@ -1210,11 +1211,11 @@ export function DigitalMenuSection({ authUser }) {
               {/* Controles de Búsqueda y Filtro de Fotos */}
               <div className="flex flex-col sm:flex-row items-center gap-3 pt-2 border-t border-slate-100">
                 {/* Filtros de foto: Todos / Sin Foto / Con Foto */}
-                <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs w-full sm:w-auto">
+                <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs w-full sm:w-auto overflow-x-auto scrollbar-none">
                   <button
                     type="button"
                     onClick={() => setDishPhotoFilter('all')}
-                    className={`px-3 py-1.5 rounded-lg font-medium transition ${
+                    className={`px-3 py-1.5 rounded-lg font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
                       dishPhotoFilter === 'all'
                         ? 'bg-white text-slate-900 shadow-xs font-bold'
                         : 'text-slate-600 hover:text-slate-900'
@@ -1225,7 +1226,7 @@ export function DigitalMenuSection({ authUser }) {
                   <button
                     type="button"
                     onClick={() => setDishPhotoFilter('without-photo')}
-                    className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 ${
+                    className={`px-3 py-1.5 rounded-lg font-medium transition flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                       dishPhotoFilter === 'without-photo'
                         ? 'bg-amber-500 text-white shadow-xs font-bold'
                         : 'text-amber-700 hover:text-amber-800'
@@ -1236,7 +1237,7 @@ export function DigitalMenuSection({ authUser }) {
                   <button
                     type="button"
                     onClick={() => setDishPhotoFilter('with-photo')}
-                    className={`px-3 py-1.5 rounded-lg font-medium transition ${
+                    className={`px-3 py-1.5 rounded-lg font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
                       dishPhotoFilter === 'with-photo'
                         ? 'bg-emerald-600 text-white shadow-xs font-bold'
                         : 'text-emerald-700 hover:text-emerald-800'
@@ -1549,13 +1550,13 @@ export function DigitalMenuSection({ authUser }) {
 
               {/* Filtros para Platillos */}
               {translationSubTab === 'products' && (
-                <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs w-full lg:w-auto">
                   {/* Selector de Estado */}
-                  <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200">
+                  <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 overflow-x-auto scrollbar-none max-w-full">
                     <button
                       type="button"
                       onClick={() => setTranslationStatusFilter('all')}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                      className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
                         translationStatusFilter === 'all' ? 'bg-white text-slate-900 shadow-xs font-bold' : 'text-slate-600'
                       }`}
                     >
@@ -1564,7 +1565,7 @@ export function DigitalMenuSection({ authUser }) {
                     <button
                       type="button"
                       onClick={() => setTranslationStatusFilter('pending')}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition flex items-center gap-1 ${
+                      className={`px-2.5 py-1 rounded-lg font-medium transition flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
                         translationStatusFilter === 'pending' ? 'bg-amber-500 text-white shadow-xs font-bold' : 'text-amber-700'
                       }`}
                     >
@@ -1573,7 +1574,7 @@ export function DigitalMenuSection({ authUser }) {
                     <button
                       type="button"
                       onClick={() => setTranslationStatusFilter('translated')}
-                      className={`px-2.5 py-1 rounded-lg font-medium transition ${
+                      className={`px-2.5 py-1 rounded-lg font-medium transition whitespace-nowrap shrink-0 cursor-pointer ${
                         translationStatusFilter === 'translated' ? 'bg-emerald-600 text-white shadow-xs font-bold' : 'text-emerald-700'
                       }`}
                     >
@@ -1585,7 +1586,7 @@ export function DigitalMenuSection({ authUser }) {
                   <select
                     value={translationCategoryFilter}
                     onChange={(e) => setTranslationCategoryFilter(e.target.value)}
-                    className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-500"
+                    className="w-full sm:w-auto px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-500"
                   >
                     <option value="">Todas las categorías</option>
                     {categories.map((c) => (
@@ -1596,14 +1597,14 @@ export function DigitalMenuSection({ authUser }) {
                   </select>
 
                   {/* Buscador */}
-                  <div className="relative">
+                  <div className="relative w-full sm:w-44">
                     <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                     <input
                       type="text"
                       value={translationSearch}
                       onChange={(e) => setTranslationSearch(e.target.value)}
                       placeholder="Buscar platillo..."
-                      className="pl-8 pr-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 w-44"
+                      className="pl-8 pr-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 w-full"
                     />
                   </div>
                 </div>
@@ -1638,8 +1639,8 @@ export function DigitalMenuSection({ authUser }) {
                           className="bg-white border border-slate-200 hover:border-slate-300 rounded-2xl p-4 shadow-xs hover:shadow-md transition-all flex flex-col gap-3"
                         >
                           {/* Fila Superior: Metadata del platillo */}
-                          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                            <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700">
                                 {p.category_name || 'Sin Categoría'}
                               </span>
@@ -1648,7 +1649,7 @@ export function DigitalMenuSection({ authUser }) {
                               </span>
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <span
                                 className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
                                   hasTranslation
@@ -1786,24 +1787,34 @@ export function DigitalMenuSection({ authUser }) {
 
       {/* ─── MODAL EDITOR DE MENÚ (THEMING DINÁMICO & PRODUCTOS) ─── */}
       {isEditorOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white border border-slate-200 w-full max-w-3xl rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
-            <div className="p-5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Palette className="w-5 h-5 text-rose-600" />
-                <h3 className="text-lg font-bold text-slate-900">
-                  {menuForm.id ? `Editar ${menuForm.name}` : 'Crear Nuevo Menú Digital'}
-                </h3>
-              </div>
+        <SettingsModal
+          onClose={() => setIsEditorOpen(false)}
+          title={menuForm.id ? `Editar ${menuForm.name}` : 'Crear Nuevo Menú Digital'}
+          isDirty={Boolean(menuForm.name?.trim() || menuForm.slug?.trim())}
+          maxWidth="sm:max-w-3xl"
+          bodyClassName="p-0"
+          footer={({ requestClose }) => (
+            <div className="flex justify-end gap-3">
               <button
-                onClick={() => setIsEditorOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition"
+                type="button"
+                onClick={requestClose}
+                className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
               >
-                ✕
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                form="digital-menu-editor-form"
+                className="flex-1 sm:flex-none px-6 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-semibold shadow-sm shadow-rose-500/20 active:scale-[0.98] transition cursor-pointer"
+              >
+                Guardar Menú
               </button>
             </div>
+          )}
+        >
+          <div id="digital-menu-editor-wrapper">
 
-            <form onSubmit={handleSaveMenu} className="p-6 overflow-y-auto space-y-6 text-slate-700 text-xs">
+            <form id="digital-menu-editor-form" onSubmit={handleSaveMenu} className="p-5 sm:p-6 space-y-6 text-slate-700 text-xs">
               {/* Información Básica */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -2069,215 +2080,179 @@ export function DigitalMenuSection({ authUser }) {
                 </div>
               </div>
 
-              {/* Botones del Modal */}
-              <div className="pt-4 border-t border-slate-200 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsEditorOpen(false)}
-                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-semibold shadow-sm shadow-rose-500/20 active:scale-[0.98] transition"
-                >
-                  Guardar Menú
-                </button>
-              </div>
             </form>
           </div>
-        </div>
+        </SettingsModal>
       )}
 
       {/* ─── MODAL NUEVO BANNER PROMOCIONAL (CON SUBIDA DE IMAGEN PREMIUM) ─── */}
       {isPromoModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white border border-slate-200 w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl flex flex-col">
-            <div className="p-5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Sparkles className="w-5 h-5 text-amber-500" />
-                <h3 className="text-lg font-bold text-slate-900">Nuevo Banner Promocional</h3>
-              </div>
+        <SettingsModal
+          onClose={() => setIsPromoModalOpen(false)}
+          title="Nuevo Banner Promocional"
+          isDirty={Boolean(newPromo.title?.trim() || newPromo.image_url || newPromo.subtitle?.trim())}
+          maxWidth="sm:max-w-lg"
+          bodyClassName="p-5 sm:p-6 space-y-4 text-xs text-slate-700"
+          footer={({ requestClose }) => (
+            <div className="flex justify-end gap-3">
               <button
-                onClick={() => setIsPromoModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition"
+                type="button"
+                onClick={requestClose}
+                className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
               >
-                ✕
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                form="digital-menu-promo-form"
+                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-semibold shadow-sm shadow-rose-500/20 active:scale-[0.98] transition cursor-pointer"
+              >
+                Guardar Banner
               </button>
             </div>
+          )}
+        >
+          <form id="digital-menu-promo-form" onSubmit={handleCreatePromotion} className="space-y-4">
+            {/* Uploader de Banner Panorámico */}
+            <ImageUploadField
+              label="Imagen del Banner Promocional"
+              value={newPromo.image_url}
+              onChange={(val) => setNewPromo({ ...newPromo, image_url: val })}
+              type="banners"
+              aspectRatio="banner"
+              helperText="Recomendado: 1200x500 px, formato JPG, PNG o WebP"
+            />
 
-            <form onSubmit={handleCreatePromotion} className="p-6 space-y-4 text-xs text-slate-700">
-              {/* Uploader de Banner Panorámico */}
-              <ImageUploadField
-                label="Imagen del Banner Promocional"
-                value={newPromo.image_url}
-                onChange={(val) => setNewPromo({ ...newPromo, image_url: val })}
-                type="banners"
-                aspectRatio="banner"
-                helperText="Recomendado: 1200x500 px, formato JPG, PNG o WebP"
-              />
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Título de la Oferta / Promo:</label>
-                  <input
-                    type="text"
-                    required
-                    value={newPromo.title}
-                    onChange={(e) => setNewPromo({ ...newPromo, title: e.target.value })}
-                    placeholder="Ej: 2x1 en Todas las Hamburguesas"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Badge / Etiqueta Destacada:</label>
-                  <input
-                    type="text"
-                    value={newPromo.badge_text}
-                    onChange={(e) => setNewPromo({ ...newPromo, badge_text: e.target.value })}
-                    placeholder="Ej: 2x1, Nuevo, Imperdible"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10"
-                  />
-                </div>
-              </div>
-
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Subtítulo / Letra Pequeña:</label>
+                <label className="block font-semibold text-slate-700 mb-1">Título de la Oferta / Promo:</label>
                 <input
                   type="text"
-                  value={newPromo.subtitle}
-                  onChange={(e) => setNewPromo({ ...newPromo, subtitle: e.target.value })}
-                  placeholder="Ej: Válido los jueves en horario de almuerzo"
+                  required
+                  value={newPromo.title}
+                  onChange={(e) => setNewPromo({ ...newPromo, title: e.target.value })}
+                  placeholder="Ej: 2x1 en Todas las Hamburguesas"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10"
                 />
               </div>
-
-              {/* Acción al pulsar */}
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Platillo Vinculado (Opcional):</label>
-                <select
-                  value={newPromo.target_id || ''}
-                  onChange={(e) =>
-                    setNewPromo({ ...newPromo, target_type: 'product', target_id: e.target.value })
-                  }
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 focus:bg-white focus:outline-none focus:border-rose-500"
-                >
-                  <option value="">Ninguno (Solo informativo)</option>
-                  {allProducts.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} (Q{Number(p.base_price).toFixed(2)})
-                    </option>
-                  ))}
-                </select>
-                <span className="text-[11px] text-slate-500 mt-1 block">
-                  Al pulsar el banner en el menú digital, se abrirá directamente el asistente de pedido de este platillo.
-                </span>
+                <label className="block font-semibold text-slate-700 mb-1">Badge / Etiqueta Destacada:</label>
+                <input
+                  type="text"
+                  value={newPromo.badge_text}
+                  onChange={(e) => setNewPromo({ ...newPromo, badge_text: e.target.value })}
+                  placeholder="Ej: 2x1, Nuevo, Imperdible"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10"
+                />
               </div>
+            </div>
 
-              {/* Botones */}
-              <div className="pt-4 border-t border-slate-200 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsPromoModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white text-xs font-semibold shadow-sm shadow-rose-500/20 active:scale-[0.98] transition"
-                >
-                  Guardar Banner
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Subtítulo / Letra Pequeña:</label>
+              <input
+                type="text"
+                value={newPromo.subtitle}
+                onChange={(e) => setNewPromo({ ...newPromo, subtitle: e.target.value })}
+                placeholder="Ej: Válido los jueves en horario de almuerzo"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10"
+              />
+            </div>
+
+            {/* Acción al pulsar */}
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Platillo Vinculado (Opcional):</label>
+              <select
+                value={newPromo.target_id || ''}
+                onChange={(e) =>
+                  setNewPromo({ ...newPromo, target_type: 'product', target_id: e.target.value })
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 focus:bg-white focus:outline-none focus:border-rose-500"
+              >
+                <option value="">Ninguno (Solo informativo)</option>
+                {allProducts.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} (Q{Number(p.base_price).toFixed(2)})
+                  </option>
+                ))}
+              </select>
+              <span className="text-[11px] text-slate-500 mt-1 block">
+                Al pulsar el banner en el menú digital, se abrirá directamente el asistente de pedido de este platillo.
+              </span>
+            </div>
+          </form>
+        </SettingsModal>
       )}
 
       {/* ─── MODAL RÁPIDO PARA SUBIR FOTO Y EDITAR DETALLES DE PLATILLO ─── */}
       {editingDish && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
-          <div className="bg-white border border-slate-200 w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]">
-            <div className="p-5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
-                  <Utensils className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">{editingDish.name}</h3>
-                  <span className="text-xs text-slate-500">
-                    {editingDish.category_name} · Q{Number(editingDish.base_price || 0).toFixed(2)}
-                  </span>
-                </div>
-              </div>
+        <SettingsModal
+          onClose={() => setEditingDish(null)}
+          title={editingDish.name}
+          subtitle={`${editingDish.category_name || 'Platillo'} · Q${Number(editingDish.base_price || 0).toFixed(2)}`}
+          isDirty={true}
+          disabled={savingDish}
+          maxWidth="sm:max-w-lg"
+          bodyClassName="p-5 sm:p-6 space-y-4 text-xs"
+          footer={({ requestClose }) => (
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setEditingDish(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition"
+                onClick={requestClose}
+                disabled={savingDish}
+                className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition cursor-pointer"
               >
-                ✕
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                form="digital-menu-dish-form"
+                disabled={savingDish}
+                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-rose-500/20 active:scale-[0.98] transition disabled:opacity-50 cursor-pointer"
+              >
+                {savingDish ? 'Guardando...' : 'Guardar Cambios'}
               </button>
             </div>
+          )}
+        >
+          <form id="digital-menu-dish-form" onSubmit={handleSaveDishInfo} className="space-y-4">
+            <ImageUploadField
+              label="Foto del Platillo (Menú Digital)"
+              value={editingDish.image_url || ''}
+              onChange={(url) => setEditingDish({ ...editingDish, image_url: url })}
+              type="products"
+              aspectRatio="square"
+              helperText="PNG, JPG o WebP. Se optimiza y convierte automáticamente en WebP."
+            />
 
-            <form onSubmit={handleSaveDishInfo} className="p-6 space-y-4 overflow-y-auto text-xs">
-              <ImageUploadField
-                label="Foto del Platillo (Menú Digital)"
-                value={editingDish.image_url || ''}
-                onChange={(url) => setEditingDish({ ...editingDish, image_url: url })}
-                type="products"
-                aspectRatio="square"
-                helperText="PNG, JPG o WebP. Se optimiza y convierte automáticamente en WebP."
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Descripción para los Comensales:
+              </label>
+              <textarea
+                rows={3}
+                value={editingDish.description || ''}
+                onChange={(e) => setEditingDish({ ...editingDish, description: e.target.value })}
+                placeholder="Describe los ingredientes, presentación y sabor..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10"
               />
+            </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Descripción para los Comensales:
-                </label>
-                <textarea
-                  rows={3}
-                  value={editingDish.description || ''}
-                  onChange={(e) => setEditingDish({ ...editingDish, description: e.target.value })}
-                  placeholder="Describe los ingredientes, presentación y sabor..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Tiempo aprox. de preparación (minutos):
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  max="180"
-                  value={editingDish.estimated_prep_min || ''}
-                  onChange={(e) => setEditingDish({ ...editingDish, estimated_prep_min: e.target.value })}
-                  placeholder="Ej: 15"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingDish(null)}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-semibold hover:bg-slate-50 transition"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingDish}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-700 hover:to-rose-800 text-white font-semibold flex items-center gap-1.5 shadow-sm shadow-rose-500/20 active:scale-[0.98] transition disabled:opacity-50"
-                >
-                  {savingDish ? 'Guardando...' : 'Guardar Cambios'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Tiempo aprox. de preparación (minutos):
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="180"
+                value={editingDish.estimated_prep_min || ''}
+                onChange={(e) => setEditingDish({ ...editingDish, estimated_prep_min: e.target.value })}
+                placeholder="Ej: 15"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/10"
+              />
+            </div>
+          </form>
+        </SettingsModal>
       )}
 
       {/* Diálogo de Confirmación Moderno con Diseño */}

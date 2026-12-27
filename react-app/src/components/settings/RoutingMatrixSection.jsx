@@ -6,6 +6,7 @@
  */
 
 import { useState, useMemo } from 'react';
+import { SettingsModal } from './SettingsModal';
 import {
   Network,
   Plus,
@@ -612,18 +613,18 @@ export function RoutingMatrixSection({
                         {exceptions.map(({ area, centerId }) => (
                           <div
                             key={area.id}
-                            className="bg-amber-50/60 border border-amber-200/80 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs"
+                            className="bg-amber-50/60 border border-amber-200/80 rounded-xl p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
                           >
                             <div className="min-w-0">
                               <span className="font-bold text-slate-800 block truncate">{area.name}</span>
                               <span className="text-[10px] text-amber-800">Se prepara en:</span>
                             </div>
 
-                            <div className="flex items-center gap-1.5 shrink-0">
+                            <div className="flex items-center gap-1.5 min-w-0 sm:shrink-0">
                               <select
                                 value={centerId || ''}
                                 onChange={(e) => handleUpdateExceptionCenter(cat.id, area.id, e.target.value)}
-                                className="text-xs font-semibold px-2 py-1 bg-white border border-amber-300 rounded-lg text-slate-800 outline-none"
+                                className="flex-1 sm:flex-none min-w-0 max-w-full text-xs font-semibold px-2 py-1.5 sm:py-1 bg-white border border-amber-300 rounded-lg text-slate-800 outline-none"
                               >
                                 {productionCenters.map((pc) => (
                                   <option key={pc.id} value={pc.id}>
@@ -634,7 +635,7 @@ export function RoutingMatrixSection({
 
                               <button
                                 onClick={() => handleRemoveException(cat.id, area.id, mainCenterId)}
-                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition"
+                                className="p-1.5 sm:p-1 shrink-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition cursor-pointer"
                                 title="Quitar excepción (usar estación principal)"
                               >
                                 <X className="w-3.5 h-3.5" />
@@ -676,18 +677,18 @@ export function RoutingMatrixSection({
       {/* ── SIMULADOR DE ENRUTAMIENTO EN VIVO & PRODUCTOS EXCLUSIVOS ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-2">
         {/* Simulador Interactivo */}
-        <div className="lg:col-span-2 bg-white rounded-3xl p-6 shadow-sm border border-slate-200">
-          <div className="flex items-center justify-between mb-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+        <div className="lg:col-span-2 bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200">
+          <div className="flex flex-wrap items-start sm:items-center justify-between gap-2.5 mb-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 shrink-0 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
                 <Utensils className="w-4 h-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h3 className="text-base font-bold text-slate-900">Simulador de Comanda en Vivo</h3>
                 <p className="text-xs text-slate-500">Prueba al instante a qué cocina o bar se enviará cualquier platillo</p>
               </div>
             </div>
-            <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full">
+            <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-1 rounded-full whitespace-nowrap shrink-0">
               Verificador en Tiempo Real
             </span>
           </div>
@@ -812,204 +813,194 @@ export function RoutingMatrixSection({
 
       {/* ── MODAL AGREGAR EXCEPCIÓN POR ÁREA ── */}
       {addingExceptionCat && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-100 animate-scale-in">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Agregar Excepción de Área</h3>
-                <p className="text-xs text-slate-500">
-                  Para categoría: <strong>{addingExceptionCat.cat.nombre}</strong>
-                </p>
-              </div>
-              <button onClick={() => setAddingExceptionCat(null)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
+        <SettingsModal
+          onClose={() => setAddingExceptionCat(null)}
+          title="Agregar Excepción de Área"
+          subtitle={`Para categoría: ${addingExceptionCat.cat.nombre}`}
+          isDirty={Boolean(exceptionForm.areaId || exceptionForm.centerId)}
+          maxWidth="sm:max-w-md"
+          bodyClassName="p-5 sm:p-6 space-y-4"
+          footer={({ requestClose }) => (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={requestClose}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveException}
+                disabled={!exceptionForm.areaId || !exceptionForm.centerId}
+                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Guardar Excepción
               </button>
             </div>
-
-            <form onSubmit={handleSaveException} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  1. ¿En qué Área del restaurante?
-                </label>
-                <select
-                  required
-                  value={exceptionForm.areaId}
-                  onChange={(e) => setExceptionForm({ ...exceptionForm, areaId: e.target.value })}
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none cursor-pointer"
-                >
-                  <option value="">Selecciona el área...</option>
-                  {addingExceptionCat.availableAreasForException.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  2. ¿A qué Estación se debe enviar en esta área?
-                </label>
-                <select
-                  required
-                  value={exceptionForm.centerId}
-                  onChange={(e) => setExceptionForm({ ...exceptionForm, centerId: e.target.value })}
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none cursor-pointer"
-                >
-                  <option value="">Selecciona cocina o bar...</option>
-                  {productionCenters.map((pc) => (
-                    <option key={pc.id} value={pc.id}>
-                      ➔ {pc.name} {pc.printer_name ? `(${pc.printer_name})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setAddingExceptionCat(null)}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={!exceptionForm.areaId || !exceptionForm.centerId}
-                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl"
-                >
-                  Guardar Excepción
-                </button>
-              </div>
-            </form>
+          )}
+        >
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              1. ¿En qué Área del restaurante?
+            </label>
+            <select
+              required
+              value={exceptionForm.areaId}
+              onChange={(e) => setExceptionForm({ ...exceptionForm, areaId: e.target.value })}
+              className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none cursor-pointer bg-white"
+            >
+              <option value="">Selecciona el área...</option>
+              {addingExceptionCat.availableAreasForException.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
           </div>
-        </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              2. ¿A qué Estación se debe enviar en esta área?
+            </label>
+            <select
+              required
+              value={exceptionForm.centerId}
+              onChange={(e) => setExceptionForm({ ...exceptionForm, centerId: e.target.value })}
+              className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none cursor-pointer bg-white"
+            >
+              <option value="">Selecciona cocina o bar...</option>
+              {productionCenters.map((pc) => (
+                <option key={pc.id} value={pc.id}>
+                  ➔ {pc.name} {pc.printer_name ? `(${pc.printer_name})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        </SettingsModal>
       )}
 
       {/* ── MODAL NUEVA CATEGORÍA DE IMPRESIÓN ── */}
       {modalNewCat && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-100 animate-scale-in">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-slate-900">Nueva Categoría de Impresión</h3>
-              <button onClick={() => setModalNewCat(false)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
+        <SettingsModal
+          onClose={() => setModalNewCat(false)}
+          title="Nueva Categoría de Impresión"
+          isDirty={Boolean(newCatForm.nombre.trim() || newCatForm.descripcion.trim())}
+          maxWidth="sm:max-w-md"
+          bodyClassName="p-5 sm:p-6 space-y-4"
+          footer={({ requestClose }) => (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={requestClose}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleCreateCategory}
+                disabled={!newCatForm.nombre.trim()}
+                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Crear y Enrutar
               </button>
             </div>
-            <form onSubmit={handleCreateCategory} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nombre de la Categoría</label>
-                <input
-                  type="text"
-                  required
-                  value={newCatForm.nombre}
-                  onChange={(e) => setNewCatForm({ ...newCatForm, nombre: e.target.value })}
-                  placeholder="Ej: Bebidas, Cocina Caliente, Postres, Entradas"
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Estación Inicial de Destino (Cocina o Bar)
-                </label>
-                <select
-                  value={newCatForm.defaultCenterId}
-                  onChange={(e) => setNewCatForm({ ...newCatForm, defaultCenterId: e.target.value })}
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none cursor-pointer"
-                >
-                  {productionCenters.map((pc) => (
-                    <option key={pc.id} value={pc.id}>
-                      ➔ {pc.name} {pc.printer_name ? `(${pc.printer_name})` : ''}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Se configurará automáticamente para todas las áreas del restaurante.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Descripción (Opcional)</label>
-                <input
-                  type="text"
-                  value={newCatForm.descripcion}
-                  onChange={(e) => setNewCatForm({ ...newCatForm, descripcion: e.target.value })}
-                  placeholder="Ej: Tragos directos, cerveza y refrescos"
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalNewCat(false)}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={!newCatForm.nombre.trim()}
-                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl"
-                >
-                  Crear y Enrutar
-                </button>
-              </div>
-            </form>
+          )}
+        >
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Nombre de la Categoría</label>
+            <input
+              type="text"
+              required
+              value={newCatForm.nombre}
+              onChange={(e) => setNewCatForm({ ...newCatForm, nombre: e.target.value })}
+              placeholder="Ej: Bebidas, Cocina Caliente, Postres, Entradas"
+              className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none"
+            />
           </div>
-        </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Estación Inicial de Destino (Cocina o Bar)
+            </label>
+            <select
+              value={newCatForm.defaultCenterId}
+              onChange={(e) => setNewCatForm({ ...newCatForm, defaultCenterId: e.target.value })}
+              className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none cursor-pointer bg-white"
+            >
+              {productionCenters.map((pc) => (
+                <option key={pc.id} value={pc.id}>
+                  ➔ {pc.name} {pc.printer_name ? `(${pc.printer_name})` : ''}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-slate-400 mt-1">
+              Se configurará automáticamente para todas las áreas del restaurante.
+            </p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Descripción (Opcional)</label>
+            <input
+              type="text"
+              value={newCatForm.descripcion}
+              onChange={(e) => setNewCatForm({ ...newCatForm, descripcion: e.target.value })}
+              placeholder="Ej: Tragos directos, cerveza y refrescos"
+              className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none"
+            />
+          </div>
+        </SettingsModal>
       )}
 
       {/* ── MODAL EDITAR CATEGORÍA DE IMPRESIÓN ── */}
       {editingCat && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl border border-slate-100 animate-scale-in">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold text-slate-900">Editar Categoría de Impresión</h3>
-              <button onClick={() => setEditingCat(null)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
+        <SettingsModal
+          onClose={() => setEditingCat(null)}
+          title="Editar Categoría de Impresión"
+          isDirty={true}
+          maxWidth="sm:max-w-md"
+          bodyClassName="p-5 sm:p-6 space-y-4"
+          footer={({ requestClose }) => (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={requestClose}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleUpdateCategory}
+                disabled={!editingCat.nombre.trim()}
+                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer"
+              >
+                Guardar Cambios
               </button>
             </div>
-            <form onSubmit={handleUpdateCategory} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nombre</label>
-                <input
-                  type="text"
-                  required
-                  value={editingCat.nombre}
-                  onChange={(e) => setEditingCat({ ...editingCat, nombre: e.target.value })}
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Descripción</label>
-                <input
-                  type="text"
-                  value={editingCat.descripcion || ''}
-                  onChange={(e) => setEditingCat({ ...editingCat, descripcion: e.target.value })}
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none"
-                />
-              </div>
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setEditingCat(null)}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={!editingCat.nombre.trim()}
-                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl"
-                >
-                  Guardar Cambios
-                </button>
-              </div>
-            </form>
+          )}
+        >
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Nombre</label>
+            <input
+              type="text"
+              required
+              value={editingCat.nombre}
+              onChange={(e) => setEditingCat({ ...editingCat, nombre: e.target.value })}
+              className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none"
+            />
           </div>
-        </div>
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Descripción</label>
+            <input
+              type="text"
+              value={editingCat.descripcion || ''}
+              onChange={(e) => setEditingCat({ ...editingCat, descripcion: e.target.value })}
+              className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 outline-none"
+            />
+          </div>
+        </SettingsModal>
       )}
 
       {/* Modal de confirmación estilizado */}

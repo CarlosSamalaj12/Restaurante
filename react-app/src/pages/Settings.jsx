@@ -535,7 +535,7 @@ export function SettingsPage({ onBack, initialTab }) {
 
       {/* Pie de barra lateral */}
       {(!collapsed || isMobile) && (
-        <div className="p-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2">
+        <div className={`p-3 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between gap-2 ${isMobile ? 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]' : ''}`}>
           <div className="flex items-center gap-2.5 px-2 py-1.5 min-w-0">
             <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs uppercase shadow-xs shrink-0 ${
               user?.role === 'superadmin'
@@ -622,8 +622,8 @@ export function SettingsPage({ onBack, initialTab }) {
               )}
               {activeMeta.item && (
                 <>
-                  <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-300" />
-                  <span className="font-bold text-slate-900 truncate">
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0 hidden sm:inline text-slate-300" />
+                  <span className="font-bold text-slate-900 text-sm sm:text-xs truncate">
                     {activeMeta.item.label}
                   </span>
                 </>
@@ -632,14 +632,14 @@ export function SettingsPage({ onBack, initialTab }) {
           </div>
 
           {/* Acciones y Resumen del apartado activo */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {activeMeta.item && (
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="hidden sm:flex items-center gap-2 shrink-0">
                 <span className="text-xs text-slate-500 hidden lg:inline">
                   {activeMeta.item.shortDesc}
                 </span>
                 {activeMeta.item.getBadge && activeMeta.item.getBadge(data) !== undefined && (
-                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 border border-primary-200/50">
+                  <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-primary-50 text-primary-700 border border-primary-200/50 whitespace-nowrap">
                     {activeMeta.item.getBadge(data)} registrados
                   </span>
                 )}
@@ -658,7 +658,7 @@ export function SettingsPage({ onBack, initialTab }) {
         </header>
 
         {/* Contenido dinámico del apartado activo */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {activeTab === 'products' && (
             <ProductsSection
               products={data.products}

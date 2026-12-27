@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { m, AnimatePresence } from 'framer-motion';
+import { SettingsModal } from './SettingsModal';
 import {
   Printer,
   Plus,
@@ -443,8 +444,8 @@ export function PrintersDiagnosticSection({
                 >
                   <div>
                     {/* Fila Superior: Nombre y Badges */}
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-3 min-w-0">
                         <div
                           className={`w-11 h-11 rounded-2xl flex items-center justify-center text-white shadow-sm shrink-0 ${
                             isKitchen
@@ -456,27 +457,27 @@ export function PrintersDiagnosticSection({
                         >
                           <Printer className="w-5 h-5" />
                         </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h4 className="font-bold text-slate-900 text-base leading-tight">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <h4 className="font-bold text-slate-900 text-base leading-tight break-words">
                               {p.name}
                             </h4>
                             {!p.is_active && (
-                              <span className="text-[10px] font-bold bg-slate-100 text-slate-500 px-2 py-0.5 rounded-md">
+                              <span className="text-[10px] font-bold bg-slate-100 text-slate-500 px-2 py-0.5 rounded-md shrink-0">
                                 Inactiva
                               </span>
                             )}
                           </div>
-                          <p className="text-xs font-mono text-indigo-700 font-semibold mt-0.5 flex items-center gap-1.5">
-                            <Wifi className="w-3 h-3 text-indigo-500" />
+                          <p className="text-xs font-mono text-indigo-700 font-semibold mt-0.5 flex items-center gap-1.5 break-all">
+                            <Wifi className="w-3 h-3 text-indigo-500 shrink-0" />
                             {p.ip}:{p.port || 9100}
                           </p>
                         </div>
                       </div>
 
-                      <div className="flex flex-col items-end gap-1">
+                      <div className="flex flex-row sm:flex-col items-center sm:items-end gap-1.5 shrink-0 flex-wrap">
                         <span
-                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
+                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border whitespace-nowrap ${
                             isKitchen
                               ? 'bg-amber-50 text-amber-800 border-amber-200'
                               : isReceipt
@@ -490,7 +491,7 @@ export function PrintersDiagnosticSection({
                             ? '🧾 Recibo / Caja'
                             : '⚡ Cocina + Caja'}
                         </span>
-                        <span className="text-[10px] font-medium text-slate-400 bg-slate-50 px-2 py-0.2 rounded border border-slate-200">
+                        <span className="text-[10px] font-medium text-slate-400 bg-slate-50 px-2 py-0.5 rounded border border-slate-200 whitespace-nowrap">
                           Papel {p.paper_width || '80mm'}
                         </span>
                       </div>
@@ -583,13 +584,13 @@ export function PrintersDiagnosticSection({
         <button
           type="button"
           onClick={() => setShowHistory(!showHistory)}
-          className="w-full p-5 sm:p-6 flex items-center justify-between hover:bg-slate-50/60 transition-colors text-left cursor-pointer"
+          className="w-full p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors text-left cursor-pointer"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
               <FileSearch className="w-5 h-5 stroke-[2.2]" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h4 className="text-base font-bold text-slate-900">
                 Auditoría e Historial de Impresiones
               </h4>
@@ -599,9 +600,9 @@ export function PrintersDiagnosticSection({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-indigo-600">
-              {showHistory ? 'Ocultar auditoría' : 'Ver auditoría de trabajos'}
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="text-xs font-semibold text-indigo-600 whitespace-nowrap">
+              {showHistory ? 'Ocultar auditoría' : 'Ver auditoría'}
             </span>
             {showHistory ? (
               <ChevronUp className="w-4 h-4 text-slate-400" />
@@ -615,7 +616,7 @@ export function PrintersDiagnosticSection({
           <div className="p-5 sm:p-6 pt-0 border-t border-slate-100 space-y-4">
             {/* Filtros de Historial */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setJobFilter('all')}
@@ -819,7 +820,7 @@ export function PrintersDiagnosticSection({
 // ─────────────────────────────────────────────────────────────
 function PrinterFormModal({ printer, onClose, onSave, loading }) {
   const toast = useToast();
-  const [form, setForm] = useState({
+  const initialForm = {
     name: printer?.name || '',
     ip: printer?.ip || '',
     port: printer?.port || 9100,
@@ -827,203 +828,192 @@ function PrinterFormModal({ printer, onClose, onSave, loading }) {
     paperWidth: printer?.paper_width || '80mm',
     isActive: printer?.is_active !== 0 && printer?.is_active !== false,
     description: printer?.description || '',
-  });
+  };
+  const [form, setForm] = useState(initialForm);
+  const initialFormRef = useRef(initialForm);
+  const isDirty = JSON.stringify(form) !== JSON.stringify(initialFormRef.current);
 
   const handleSubmit = (e) => {
-    e.preventDefault();
+    e?.preventDefault();
     if (!form.name.trim()) return toast.error('Ingresa un nombre para la impresora');
     if (!form.ip.trim()) return toast.error('Ingresa la dirección IP de la impresora');
     onSave(form);
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-      <m.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        className="bg-white rounded-3xl max-w-md w-full shadow-2xl overflow-hidden flex flex-col"
-      >
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h3 className="text-lg font-bold text-slate-900">
-              {printer ? 'Editar Impresora' : 'Registrar Nueva Impresora'}
-            </h3>
-            <p className="text-xs text-slate-500">
-              Impresora térmica de red con protocolo ESC/POS directo
-            </p>
-          </div>
+    <SettingsModal
+      onClose={onClose}
+      title={printer ? 'Editar Impresora' : 'Registrar Nueva Impresora'}
+      subtitle="Impresora térmica de red con protocolo ESC/POS directo"
+      isDirty={isDirty}
+      disabled={loading}
+      maxWidth="sm:max-w-md"
+      bodyClassName="p-5 sm:p-6 space-y-4"
+      footer={({ requestClose }) => (
+        <div className="flex gap-3">
           <button
-            onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 cursor-pointer"
+            type="button"
+            onClick={requestClose}
+            disabled={loading}
+            className="flex-1 px-4 py-2.5 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={loading}
+            className="flex-1 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl text-xs font-bold shadow-md cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Guardar Impresora'}
           </button>
         </div>
+      )}
+    >
+      {/* Nombre */}
+      <div>
+        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+          Nombre de la Impresora
+        </label>
+        <input
+          type="text"
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          placeholder="Ej: Ticketera Cocina, Barra Piscina, Caja 1"
+          required
+          className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+          autoFocus
+        />
+      </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
-          {/* Nombre */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Nombre de la Impresora
-            </label>
-            <input
-              type="text"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="Ej: Ticketera Cocina, Barra Piscina, Caja 1"
-              required
-              className="w-full px-4 py-2.5 border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-              autoFocus
-            />
-          </div>
+      {/* Tipo de Impresora (Tarjetas) */}
+      <div>
+        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+          Función Principal
+        </label>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => setForm({ ...form, type: 'production' })}
+            className={`p-2.5 sm:p-3 rounded-2xl border text-center transition-all cursor-pointer ${
+              form.type === 'production'
+                ? 'border-amber-500 bg-amber-50/60 text-amber-900 font-bold'
+                : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <div className="text-base mb-1">🍳</div>
+            <div className="text-xs">Comandas</div>
+            <div className="text-[10px] text-slate-400">Cocina / Bar</div>
+          </button>
 
-          {/* Tipo de Impresora (Tarjetas) */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Función Principal
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setForm({ ...form, type: 'production' })}
-                className={`p-3 rounded-2xl border text-center transition-all cursor-pointer ${
-                  form.type === 'production'
-                    ? 'border-amber-500 bg-amber-50/60 text-amber-900 font-bold'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <div className="text-base mb-1">🍳</div>
-                <div className="text-xs">Comandas</div>
-                <div className="text-[10px] text-slate-400">Cocina / Bar</div>
-              </button>
+          <button
+            type="button"
+            onClick={() => setForm({ ...form, type: 'receipt' })}
+            className={`p-2.5 sm:p-3 rounded-2xl border text-center transition-all cursor-pointer ${
+              form.type === 'receipt'
+                ? 'border-emerald-500 bg-emerald-50/60 text-emerald-900 font-bold'
+                : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <div className="text-base mb-1">🧾</div>
+            <div className="text-xs">Recibos</div>
+            <div className="text-[10px] text-slate-400">Cuentas / Caja</div>
+          </button>
 
-              <button
-                type="button"
-                onClick={() => setForm({ ...form, type: 'receipt' })}
-                className={`p-3 rounded-2xl border text-center transition-all cursor-pointer ${
-                  form.type === 'receipt'
-                    ? 'border-emerald-500 bg-emerald-50/60 text-emerald-900 font-bold'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <div className="text-base mb-1">🧾</div>
-                <div className="text-xs">Recibos</div>
-                <div className="text-[10px] text-slate-400">Cuentas / Caja</div>
-              </button>
+          <button
+            type="button"
+            onClick={() => setForm({ ...form, type: 'both' })}
+            className={`p-2.5 sm:p-3 rounded-2xl border text-center transition-all cursor-pointer ${
+              form.type === 'both'
+                ? 'border-indigo-500 bg-indigo-50/60 text-indigo-900 font-bold'
+                : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <div className="text-base mb-1">⚡</div>
+            <div className="text-xs">Ambas</div>
+            <div className="text-[10px] text-slate-400">Doble uso</div>
+          </button>
+        </div>
+      </div>
 
-              <button
-                type="button"
-                onClick={() => setForm({ ...form, type: 'both' })}
-                className={`p-3 rounded-2xl border text-center transition-all cursor-pointer ${
-                  form.type === 'both'
-                    ? 'border-indigo-500 bg-indigo-50/60 text-indigo-900 font-bold'
-                    : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <div className="text-base mb-1">⚡</div>
-                <div className="text-xs">Ambas</div>
-                <div className="text-[10px] text-slate-400">Doble uso</div>
-              </button>
-            </div>
-          </div>
+      {/* Dirección IP y Puerto */}
+      <div className="grid grid-cols-3 gap-3">
+        <div className="col-span-2">
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            Dirección IP Local
+          </label>
+          <input
+            type="text"
+            value={form.ip}
+            onChange={(e) => setForm({ ...form, ip: e.target.value })}
+            placeholder="192.168.1.51"
+            required
+            className="w-full px-4 py-2.5 font-mono border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            Puerto RAW
+          </label>
+          <input
+            type="number"
+            value={form.port}
+            onChange={(e) => setForm({ ...form, port: Number(e.target.value) || 9100 })}
+            placeholder="9100"
+            className="w-full px-4 py-2.5 font-mono border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+          />
+        </div>
+      </div>
+      <p className="text-[11px] text-slate-500 -mt-2">
+        💡 <strong>Tip:</strong> Para averiguar la IP, apaga la impresora, mantén presionado el botón
+        FEED y enciéndela: imprimirá una hoja de prueba con su IP asignada.
+      </p>
 
-          {/* Dirección IP y Puerto */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-2">
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Dirección IP Local
-              </label>
-              <input
-                type="text"
-                value={form.ip}
-                onChange={(e) => setForm({ ...form, ip: e.target.value })}
-                placeholder="192.168.1.51"
-                required
-                className="w-full px-4 py-2.5 font-mono border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                Puerto RAW
-              </label>
-              <input
-                type="number"
-                value={form.port}
-                onChange={(e) => setForm({ ...form, port: Number(e.target.value) || 9100 })}
-                placeholder="9100"
-                className="w-full px-4 py-2.5 font-mono border border-slate-200 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-              />
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-500 -mt-2">
-            💡 <strong>Tip:</strong> Para averiguar la IP, apaga la impresora, mantén presionado el botón
-            FEED y enciéndela: imprimirá una hoja de prueba con su IP asignada.
-          </p>
+      {/* Ancho del papel */}
+      <div>
+        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+          Ancho del Rollo de Papel
+        </label>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setForm({ ...form, paperWidth: '80mm' })}
+            className={`p-2.5 rounded-xl border text-center text-xs font-semibold cursor-pointer ${
+              form.paperWidth === '80mm'
+                ? 'border-indigo-500 bg-indigo-50 text-indigo-900 font-bold'
+                : 'border-slate-200 text-slate-600'
+            }`}
+          >
+            80mm (Estándar restaurante)
+          </button>
+          <button
+            type="button"
+            onClick={() => setForm({ ...form, paperWidth: '58mm' })}
+            className={`p-2.5 rounded-xl border text-center text-xs font-semibold cursor-pointer ${
+              form.paperWidth === '58mm'
+                ? 'border-indigo-500 bg-indigo-50 text-indigo-900 font-bold'
+                : 'border-slate-200 text-slate-600'
+            }`}
+          >
+            58mm (Pequeña / Portátil)
+          </button>
+        </div>
+      </div>
 
-          {/* Ancho del papel */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Ancho del Rollo de Papel
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setForm({ ...form, paperWidth: '80mm' })}
-                className={`p-2.5 rounded-xl border text-center text-xs font-semibold cursor-pointer ${
-                  form.paperWidth === '80mm'
-                    ? 'border-indigo-500 bg-indigo-50 text-indigo-900 font-bold'
-                    : 'border-slate-200 text-slate-600'
-                }`}
-              >
-                80mm (Estándar restaurante)
-              </button>
-              <button
-                type="button"
-                onClick={() => setForm({ ...form, paperWidth: '58mm' })}
-                className={`p-2.5 rounded-xl border text-center text-xs font-semibold cursor-pointer ${
-                  form.paperWidth === '58mm'
-                    ? 'border-indigo-500 bg-indigo-50 text-indigo-900 font-bold'
-                    : 'border-slate-200 text-slate-600'
-                }`}
-              >
-                58mm (Pequeña / Portátil)
-              </button>
-            </div>
-          </div>
-
-          {/* Descripción / Notas */}
-          <div>
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-              Ubicación o Notas (Opcional)
-            </label>
-            <input
-              type="text"
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              placeholder="Ej: Al lado de la freidora, enchufe 3"
-              className="w-full px-4 py-2 border border-slate-200 rounded-xl text-xs"
-            />
-          </div>
-
-          <div className="flex gap-3 pt-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 px-4 py-2.5 border border-slate-200 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex-1 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Guardar Impresora'}
-            </button>
-          </div>
-        </form>
-      </m.div>
-    </div>
+      {/* Descripción / Notas */}
+      <div>
+        <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+          Ubicación o Notas (Opcional)
+        </label>
+        <input
+          type="text"
+          value={form.description}
+          onChange={(e) => setForm({ ...form, description: e.target.value })}
+          placeholder="Ej: Al lado de la freidora, enchufe 3"
+          className="w-full px-4 py-2 border border-slate-200 rounded-xl text-xs"
+        />
+      </div>
+    </SettingsModal>
   );
 }
 
@@ -1032,18 +1022,22 @@ function PrinterFormModal({ printer, onClose, onSave, loading }) {
 // ─────────────────────────────────────────────────────────────
 function AuditReportModal({ auditData, loading, onClose }) {
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
+      onClick={onClose}
+    >
       <m.div
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
+        onClick={(e) => e.stopPropagation()}
         className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
       >
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-indigo-50/50 to-white">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20">
+        <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center justify-between gap-3 bg-gradient-to-r from-indigo-50/50 to-white shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 shrink-0 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20">
               <ClipboardCheck className="w-5 h-5 stroke-[2.2]" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-base font-bold text-slate-900">
                 Auditoría del Sistema de Impresión
               </h3>
@@ -1054,13 +1048,13 @@ function AuditReportModal({ auditData, loading, onClose }) {
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 cursor-pointer"
+            className="p-1.5 shrink-0 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 overflow-y-auto space-y-5">
+        <div className="p-5 sm:p-6 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-5">
           {loading || !auditData ? (
             <div className="py-12 text-center text-slate-500 space-y-2">
               <Loader2 className="w-8 h-8 animate-spin text-indigo-600 mx-auto" />

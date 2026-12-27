@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { m } from 'framer-motion';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
+import { SettingsModal } from './SettingsModal';
 import {
   Loader2,
   Plus,
@@ -15,25 +16,27 @@ export function CategoriesSection({ categories, onReload, centers }) {
   const [showForm, setShowForm] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
   const [form, setForm] = useState({ name: '', color: '#6366f1', centerId: '', isActive: true });
+  const initialFormRef = useRef({ name: '', color: '#6366f1', centerId: '', isActive: true });
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const toast = useToast();
 
   const handleOpenForm = (category = null) => {
-    if (category) {
-      setEditingCategory(category);
-      setForm({
-        name: category.name || '',
-        color: category.color || '#6366f1',
-        centerId: category.operation_center_id || '',
-        isActive: category.is_active !== false
-      });
-    } else {
-      setEditingCategory(null);
-      setForm({ name: '', color: '#6366f1', centerId: '', isActive: true });
-    }
+    const nextForm = category
+      ? {
+          name: category.name || '',
+          color: category.color || '#6366f1',
+          centerId: category.operation_center_id || '',
+          isActive: category.is_active !== false
+        }
+      : { name: '', color: '#6366f1', centerId: '', isActive: true };
+    setEditingCategory(category || null);
+    initialFormRef.current = nextForm;
+    setForm(nextForm);
     setShowForm(true);
   };
+
+  const isFormDirty = JSON.stringify(form) !== JSON.stringify(initialFormRef.current);
 
   const handleSave = async () => {
     if (!form.name) {
@@ -82,8 +85,8 @@ export function CategoriesSection({ categories, onReload, centers }) {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-5">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-5">
+        <div className="min-w-0">
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
             {categories.length} {categories.length === 1 ? 'categoría' : 'categorías'}
           </h2>
@@ -92,10 +95,10 @@ export function CategoriesSection({ categories, onReload, centers }) {
           </p>
         </div>
         <button
-          onClick={() => setShowForm(true)}
-          className="group bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98]"
+          onClick={() => handleOpenForm(null)}
+          className="group w-full sm:w-auto justify-center whitespace-nowrap shrink-0 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer"
         >
-          <Plus className="w-4 h-4 transition-transform group-hover:rotate-90 duration-200" />
+          <Plus className="w-4 h-4 shrink-0 transition-transform group-hover:rotate-90 duration-200" />
           <span>Nueva Categoría</span>
         </button>
       </div>
@@ -106,32 +109,36 @@ export function CategoriesSection({ categories, onReload, centers }) {
           return (
             <div
               key={cat.id}
-              className="group bg-white rounded-2xl p-4 flex items-center gap-3.5 border border-slate-200 hover:border-slate-300 transition-all duration-200 hover:shadow-sm"
+              className="group bg-white rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-3.5 border border-slate-200 hover:border-slate-300 transition-all duration-200 hover:shadow-sm"
             >
-              <ProductIconBadge categoryName={cat.name} size="md" />
-              <div className="flex-1 min-w-0">
-                <p className="font-bold text-slate-900 text-[15px]">{cat.name}</p>
-                <div className="flex items-center gap-2 flex-wrap mt-0.5">
-                  <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                    cat.is_active 
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' 
-                      : 'bg-slate-100 text-slate-500 border-slate-200'
-                  }`}>
-                    {cat.is_active ? 'Activa' : 'Inactiva'}
-                  </span>
-                  {catCenter && (
-                    <span className="text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80 px-2.5 py-0.5 rounded-full">
-                      {catCenter.name}
+              <div className="flex items-start sm:items-center gap-3.5 flex-1 min-w-0">
+                <div className="shrink-0">
+                  <ProductIconBadge categoryName={cat.name} size="md" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-bold text-slate-900 text-[15px] break-words">{cat.name}</p>
+                  <div className="flex items-center gap-2 flex-wrap mt-1">
+                    <span className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                      cat.is_active 
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80' 
+                        : 'bg-slate-100 text-slate-500 border-slate-200'
+                    }`}>
+                      {cat.is_active ? 'Activa' : 'Inactiva'}
                     </span>
-                  )}
-                  {!catCenter && cat.operation_center_id && (
-                    <span className="text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2.5 py-0.5 rounded-full">
-                      Centro #{cat.operation_center_id}
-                    </span>
-                  )}
+                    {catCenter && (
+                      <span className="text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200/80 px-2.5 py-0.5 rounded-full">
+                        {catCenter.name}
+                      </span>
+                    )}
+                    {!catCenter && cat.operation_center_id && (
+                      <span className="text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200 px-2.5 py-0.5 rounded-full">
+                        Centro #{cat.operation_center_id}
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 flex-shrink-0">
+              <div className="flex items-center justify-end gap-1.5 flex-shrink-0 pt-2 sm:pt-0 border-t border-slate-100 sm:border-t-0">
                 <button
                   onClick={() => handleOpenForm(cat)}
                   title="Editar categoría"
@@ -154,18 +161,30 @@ export function CategoriesSection({ categories, onReload, centers }) {
 
       {/* Delete Confirmation Modal */}
       {confirmDelete && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+          onClick={() => setConfirmDelete(null)}
+        >
           <m.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-white rounded-2xl p-6 w-full max-w-sm"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl p-6 w-full max-w-sm relative shadow-2xl"
           >
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(null)}
+              aria-label="Cerrar"
+              className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
             <div className="text-center">
               <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
                 <Trash2 className="w-8 h-8 text-red-600" />
               </div>
               <h3 className="text-lg font-bold text-gray-900 mb-2">¿Eliminar categoría?</h3>
-              <p className="text-gray-500 mb-6">
+              <p className="text-gray-500 mb-6 break-words">
                 Estás por eliminar <strong>"{confirmDelete.name}"</strong>. Esta acción no se puede deshacer.
               </p>
               <div className="flex gap-3">
@@ -189,93 +208,98 @@ export function CategoriesSection({ categories, onReload, centers }) {
 
       {/* Category Form */}
       {showForm && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl w-full max-w-sm">
-            <div className="p-5 border-b border-gray-100 flex items-center justify-between">
-              <h3 className="font-bold text-gray-900 text-lg">{editingCategory ? 'Editar Categoría' : 'Nueva Categoría'}</h3>
-              <button onClick={() => { setShowForm(false); setEditingCategory(null); }} className="p-1 hover:bg-gray-100 rounded-lg">
-                <X className="w-6 h-6 text-gray-400" />
-              </button>
-            </div>
-            <div className="p-6 space-y-5">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Nombre de la categoría
-                </label>
-                <input
-                  type="text"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-primary-500 focus:outline-none transition-colors"
-                  placeholder="Ej: Bebidas"
-                  autoFocus
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Centro (opcional)
-                </label>
-                <select
-                  value={form.centerId}
-                  onChange={(e) => setForm({ ...form, centerId: e.target.value ? Number(e.target.value) : '' })}
-                  className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-primary-500 focus:outline-none transition-colors bg-white"
-                >
-                  <option value="">Todos los centros</option>
-                  {centers && centers.map(c => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
-                <p className="text-xs text-gray-400 mt-1">Deja vacío para que esté disponible en todos los centros</p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Color de identificación
-                </label>
-                <div className="flex gap-3">
-                  {COLORS.map(color => (
-                    <button
-                      key={color}
-                      onClick={() => setForm({ ...form, color })}
-                      className={`
-                        w-10 h-10 rounded-full transition-all
-                        ${form.color === color ? 'ring-2 ring-offset-2 ring-gray-400 scale-110' : 'hover:scale-105'}
-                      `}
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
-                </div>
-              </div>
-              {editingCategory && (
-                <div>
-                  <label className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.isActive}
-                      onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                      className="w-5 h-5 rounded border-gray-300"
-                    />
-                    <span className="text-sm text-gray-700">Categoría activa</span>
-                  </label>
-                </div>
-              )}
-            </div>
-            <div className="p-5 border-t border-gray-100 flex gap-3">
+        <SettingsModal
+          onClose={() => {
+            setShowForm(false);
+            setEditingCategory(null);
+          }}
+          title={editingCategory ? 'Editar Categoría' : 'Nueva Categoría'}
+          isDirty={isFormDirty}
+          disabled={saving}
+          maxWidth="sm:max-w-sm"
+          bodyClassName="p-5 sm:p-6 space-y-5"
+          footer={({ requestClose }) => (
+            <div className="flex gap-3">
               <button
-                onClick={() => { setShowForm(false); setEditingCategory(null); }}
-                className="flex-1 py-3.5 text-gray-600 font-medium rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors"
+                type="button"
+                onClick={requestClose}
+                disabled={saving}
+                className="flex-1 py-3 text-gray-600 font-semibold rounded-xl border border-gray-200 hover:bg-gray-50 transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
               <button
+                type="button"
                 onClick={handleSave}
                 disabled={saving}
-                className="flex-1 py-3.5 bg-primary-600 text-white font-medium rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                className="flex-1 py-3 bg-primary-600 text-white font-semibold rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
               >
                 {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : editingCategory ? 'Actualizar' : 'Crear Categoría'}
               </button>
             </div>
+          )}
+        >
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Nombre de la categoría
+            </label>
+            <input
+              type="text"
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-primary-500 focus:outline-none transition-colors"
+              placeholder="Ej: Bebidas"
+              autoFocus
+            />
           </div>
-        </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Centro (opcional)
+            </label>
+            <select
+              value={form.centerId}
+              onChange={(e) => setForm({ ...form, centerId: e.target.value ? Number(e.target.value) : '' })}
+              className="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-primary-500 focus:outline-none transition-colors bg-white"
+            >
+              <option value="">Todos los centros</option>
+              {centers && centers.map(c => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <p className="text-xs text-gray-400 mt-1">Deja vacío para que esté disponible en todos los centros</p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-2">
+              Color de identificación
+            </label>
+            <div className="flex flex-wrap gap-3">
+              {COLORS.map(color => (
+                <button
+                  key={color}
+                  type="button"
+                  onClick={() => setForm({ ...form, color })}
+                  className={`w-10 h-10 rounded-full transition-all cursor-pointer ${
+                    form.color === color ? 'ring-2 ring-offset-2 ring-gray-400 scale-110' : 'hover:scale-105'
+                  }`}
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+            </div>
+          </div>
+          {editingCategory && (
+            <div>
+              <label className="flex items-center gap-3 p-3 bg-gray-50 rounded-xl cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.isActive}
+                  onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+                  className="w-5 h-5 rounded border-gray-300"
+                />
+                <span className="text-sm text-gray-700">Categoría activa</span>
+              </label>
+            </div>
+          )}
+        </SettingsModal>
       )}
     </div>
   );

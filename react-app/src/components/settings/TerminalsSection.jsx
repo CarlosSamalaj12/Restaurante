@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { m } from 'framer-motion';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
 import { getOrCreateSerial } from '../../lib/terminalSerial';
+import { SettingsModal } from './SettingsModal';
 import {
   Loader2,
   Plus,
@@ -17,7 +18,8 @@ import {
   Sparkles,
   Laptop,
   CheckCircle2,
-  Layers
+  Layers,
+  X
 } from 'lucide-react';
 
 export function TerminalsSection({
@@ -79,8 +81,8 @@ export function TerminalsSection({
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-5">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-5">
+        <div className="min-w-0">
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
             {terminals.length} {terminals.length === 1 ? 'terminal configurada' : 'terminales configuradas'}
           </h2>
@@ -93,9 +95,9 @@ export function TerminalsSection({
             setEditingTerminal(null);
             setShowWizard(true);
           }}
-          className="group bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98]"
+          className="group w-full sm:w-auto justify-center whitespace-nowrap shrink-0 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98]"
         >
-          <Plus className="w-4 h-4 transition-transform group-hover:rotate-90 duration-200" />
+          <Plus className="w-4 h-4 shrink-0 transition-transform group-hover:rotate-90 duration-200" />
           <span>Nueva Terminal / KDS</span>
         </button>
       </div>
@@ -118,12 +120,13 @@ export function TerminalsSection({
                     key={term.id}
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className={`bg-white rounded-2xl p-4 flex items-center gap-3.5 border transition-all ${
+                    className={`bg-white rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-3.5 border transition-all ${
                       isKds 
                         ? 'border-indigo-200/80 shadow-sm bg-gradient-to-r from-white via-indigo-50/20 to-white' 
                         : 'border-gray-100 shadow-sm'
                     }`}
                   >
+                    <div className="flex items-start sm:items-center gap-3.5 flex-1 min-w-0">
                     <div className={`w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-sm ${
                       isKds
                         ? isBar
@@ -140,7 +143,7 @@ export function TerminalsSection({
 
                     <div className="flex-1 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-bold text-gray-900 text-base">{term.name}</p>
+                        <p className="font-bold text-gray-900 text-base break-words">{term.name}</p>
                         
                         {isKds ? (
                           <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
@@ -189,8 +192,9 @@ export function TerminalsSection({
                         )}
                       </div>
                     </div>
+                    </div>
 
-                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <div className="flex items-center justify-end gap-1.5 flex-shrink-0 pt-2 sm:pt-0 border-t border-slate-100 sm:border-t-0">
                       {term.printer_ip && (
                         <button
                           onClick={() => testPrint('terminal', term.id, term.printer_ip)}
@@ -248,18 +252,30 @@ export function TerminalsSection({
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => setConfirmDelete(null)}
+        >
           <m.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl relative"
           >
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(null)}
+              aria-label="Cerrar"
+              className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
             <div className="text-center">
               <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
                 <Trash2 className="w-8 h-8 text-red-600" />
               </div>
               <h3 className="text-lg font-bold text-gray-900 mb-2">Eliminar terminal</h3>
-              <p className="text-gray-500 mb-6 text-sm">
+              <p className="text-gray-500 mb-6 text-sm break-words">
                 ¿Estás seguro de eliminar la terminal <strong>{confirmDelete.label}</strong>?
               </p>
               <div className="flex gap-3">
@@ -296,7 +312,7 @@ function TerminalWizardModal({
   onCreated
 }) {
   const currentSerial = getOrCreateSerial();
-  const [form, setForm] = useState({
+  const initialForm = {
     operationCenterId: editingTerminal?.operation_center_id || (centers[0]?.id || ''),
     areaTrabajoId: editingTerminal?.area_trabajo_id || '',
     name: editingTerminal?.name || '',
@@ -309,10 +325,13 @@ function TerminalWizardModal({
     printerIp: editingTerminal?.printer_ip || '',
     printerPort: editingTerminal?.printer_port || 9100,
     isActive: editingTerminal?.is_active !== false
-  });
+  };
+  const [form, setForm] = useState(initialForm);
+  const initialFormRef = useRef(initialForm);
   const [isManualPrinter, setIsManualPrinter] = useState(!editingTerminal?.printer_id && !!editingTerminal?.printer_ip);
   const [loading, setLoading] = useState(false);
   const toast = useToast();
+  const isDirty = JSON.stringify(form) !== JSON.stringify(initialFormRef.current);
 
   const handleSelectPrinter = (selectedId) => {
     if (!selectedId) {
@@ -392,28 +411,42 @@ function TerminalWizardModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 overflow-y-auto">
-      <m.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        className="bg-white rounded-3xl w-full max-w-lg shadow-2xl my-8 overflow-hidden border border-gray-100"
-      >
-        <div className="p-6">
-          <div className="flex items-center justify-between pb-4 border-b border-gray-100">
-            <div>
-              <h3 className="text-xl font-black text-gray-900 tracking-tight">
-                {editingTerminal ? 'Editar' : 'Nueva'} Terminal / Pantalla
-              </h3>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Configura esta estación para punto de venta o pantalla de cocina/bar (KDS)
-              </p>
-            </div>
-            <div className={`p-2.5 rounded-2xl ${form.isKds ? 'bg-indigo-50 text-indigo-600' : 'bg-slate-100 text-slate-600'}`}>
-              {form.isKds ? <ChefHat className="w-6 h-6" /> : <Monitor className="w-6 h-6" />}
-            </div>
-          </div>
-
-          <div className="space-y-4 pt-4">
+    <SettingsModal
+      onClose={onClose}
+      title={`${editingTerminal ? 'Editar' : 'Nueva'} Terminal / Pantalla`}
+      subtitle="Configura esta estación para punto de venta o pantalla de cocina/bar (KDS)"
+      isDirty={isDirty}
+      disabled={loading}
+      maxWidth="sm:max-w-lg"
+      bodyClassName="p-5 sm:p-6 space-y-4"
+      footer={({ requestClose }) => (
+        <div className="flex gap-3">
+          <button
+            type="button"
+            onClick={requestClose}
+            disabled={loading}
+            className="flex-1 px-4 py-2.5 border border-gray-200 rounded-xl font-medium text-gray-700 hover:bg-gray-50 transition-colors text-sm cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={loading}
+            className="flex-1 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2.5 rounded-xl font-bold transition-colors disabled:opacity-50 text-sm shadow-md flex items-center justify-center gap-2 cursor-pointer"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Guardando...
+              </>
+            ) : (
+              'Guardar Configuración'
+            )}
+          </button>
+        </div>
+      )}
+    >
             {/* Tipo de Terminal Toggle */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
               <label className="flex items-start gap-3 cursor-pointer">
@@ -504,16 +537,16 @@ function TerminalWizardModal({
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                     <label className="text-xs font-bold text-indigo-950">
                       Vincular Pantalla / Dispositivo Físico
                     </label>
                     <button
                       type="button"
                       onClick={handleUseCurrentDevice}
-                      className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 bg-white px-2 py-0.5 rounded-lg border border-indigo-200 shadow-2xs"
+                      className="text-[11px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 bg-white px-2.5 py-1 rounded-lg border border-indigo-200 shadow-2xs shrink-0 whitespace-nowrap cursor-pointer"
                     >
-                      <Laptop className="w-3 h-3" />
+                      <Laptop className="w-3 h-3 shrink-0" />
                       Usar esta pantalla actual
                     </button>
                   </div>
@@ -626,9 +659,9 @@ function TerminalWizardModal({
 
               {/* Si seleccionó del catálogo */}
               {form.printerIp && !isManualPrinter && (
-                <div className="flex items-center justify-between p-2.5 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-200 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-200 text-xs">
                   <span>Enlazada a: <strong>{form.printerName}</strong></span>
-                  <span className="font-mono font-bold">{form.printerIp}:{form.printerPort}</span>
+                  <span className="font-mono font-bold break-all">{form.printerIp}:{form.printerPort}</span>
                 </div>
               )}
 
@@ -643,7 +676,7 @@ function TerminalWizardModal({
                       type="text"
                       value={form.printerName}
                       onChange={e => setForm({ ...form, printerName: e.target.value })}
-                      className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl"
+                      className="w-full px-3 py-1.5 text-xs border border-slate-200 rounded-xl bg-white"
                       placeholder="Ticketera Caja"
                     />
                   </div>
@@ -656,7 +689,7 @@ function TerminalWizardModal({
                         type="text"
                         value={form.printerIp}
                         onChange={e => setForm({ ...form, printerIp: e.target.value })}
-                        className="w-full px-3 py-1.5 text-xs font-mono border border-slate-200 rounded-xl"
+                        className="w-full px-3 py-1.5 text-xs font-mono border border-slate-200 rounded-xl bg-white"
                         placeholder="192.168.1.100"
                       />
                     </div>
@@ -668,7 +701,7 @@ function TerminalWizardModal({
                         type="number"
                         value={form.printerPort}
                         onChange={e => setForm({ ...form, printerPort: Number(e.target.value) || 9100 })}
-                        className="w-full px-3 py-1.5 text-xs font-mono border border-slate-200 rounded-xl"
+                        className="w-full px-3 py-1.5 text-xs font-mono border border-slate-200 rounded-xl bg-white"
                         placeholder="9100"
                       />
                     </div>
@@ -676,33 +709,7 @@ function TerminalWizardModal({
                 </div>
               )}
             </div>
-          </div>
-
-          <div className="flex gap-3 mt-6 pt-4 border-t border-gray-100">
-            <button
-              onClick={onClose}
-              className="flex-1 px-4 py-2.5 border border-gray-200 rounded-xl font-medium text-gray-700 hover:bg-gray-50 transition-colors text-sm"
-            >
-              Cancelar
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={loading}
-              className="flex-1 bg-primary-600 hover:bg-primary-700 text-white px-4 py-2.5 rounded-xl font-bold transition-colors disabled:opacity-50 text-sm shadow-md flex items-center justify-center gap-2"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Guardando...
-                </>
-              ) : (
-                'Guardar Configuración'
-              )}
-            </button>
-          </div>
-        </div>
-      </m.div>
-    </div>
+    </SettingsModal>
   );
 }
 

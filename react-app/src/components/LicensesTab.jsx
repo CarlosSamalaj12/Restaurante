@@ -16,6 +16,7 @@ import api from '../api';
 import { useToast } from '../hooks/useToast';
 import { getOrCreateSerial } from '../lib/terminalSerial';
 import { ConfirmDialog } from './ConfirmDialog';
+import { SettingsModal } from './settings/SettingsModal';
 
 function formatDeviceName(t) {
   if (!t) return 'Terminal';
@@ -686,7 +687,7 @@ export function LicensesTab() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full min-w-[780px] text-left text-xs">
               <thead className="bg-slate-50/75 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
                 <tr>
                   <th className="px-6 py-3.5">Dispositivo</th>
@@ -880,458 +881,414 @@ export function LicensesTab() {
 
       {/* ── MODAL APROBAR TERMINAL ── */}
       {approveModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-100 animate-scale-in">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Aprobar Terminal</h3>
-                  <p className="text-xs text-slate-500">Autorizar acceso al sistema POS / Cocina</p>
-                </div>
-              </div>
+        <SettingsModal
+          onClose={() => setApproveModal(null)}
+          title="Aprobar Terminal"
+          subtitle="Autorizar acceso al sistema POS / Cocina"
+          isDirty={Boolean(approveForm.label?.trim())}
+          disabled={actionBusy}
+          maxWidth="sm:max-w-md"
+          bodyClassName="p-5 sm:p-6 space-y-4"
+          footer={({ requestClose }) => (
+            <div className="flex gap-2">
               <button
-                onClick={() => setApproveModal(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                type="button"
+                onClick={requestClose}
+                disabled={actionBusy}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                form="license-approve-form"
+                disabled={actionBusy || !approveForm.label.trim()}
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                Confirmar Aprobación
               </button>
             </div>
+          )}
+        >
+          <form id="license-approve-form" onSubmit={handleApproveSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Nombre o Alias del Dispositivo
+              </label>
+              <input
+                type="text"
+                required
+                value={approveForm.label}
+                onChange={(e) => setApproveForm({ ...approveForm, label: e.target.value })}
+                placeholder="Ej: Caja Principal, Barra, Tablet Terraza 1"
+                className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none transition"
+              />
+            </div>
 
-            <form onSubmit={handleApproveSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nombre o Alias del Dispositivo
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={approveForm.label}
-                  onChange={(e) => setApproveForm({ ...approveForm, label: e.target.value })}
-                  placeholder="Ej: Caja Principal, Barra, Tablet Terraza 1"
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none transition"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Tipo de Función
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setApproveForm({ ...approveForm, terminal_type: 'pos' })}
-                    className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 ${
-                      approveForm.terminal_type === 'pos'
-                        ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 font-bold'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Monitor className="w-4 h-4 text-indigo-600" />
-                    <div>
-                      <p className="text-xs font-bold">Punto de Venta</p>
-                      <p className="text-[10px] text-slate-400">Mesas y cobros</p>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setApproveForm({ ...approveForm, terminal_type: 'kds' })}
-                    className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 ${
-                      approveForm.terminal_type === 'kds'
-                        ? 'border-amber-600 bg-amber-50/50 text-amber-900 font-bold'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Utensils className="w-4 h-4 text-amber-600" />
-                    <div>
-                      <p className="text-xs font-bold">Cocina (KDS)</p>
-                      <p className="text-[10px] text-slate-400">Comandas en vivo</p>
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1 text-[11px] text-slate-500">
-                <p>
-                  <strong>Serial:</strong> <span className="font-mono">{approveModal.serial}</span>
-                </p>
-                <p>
-                  <strong>Dirección IP:</strong> <span className="font-mono">{approveModal.ip_address || '—'}</span>
-                </p>
-              </div>
-
-              <div className="flex gap-2 pt-2">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Tipo de Función
+              </label>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setApproveModal(null)}
-                  disabled={actionBusy}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition"
+                  onClick={() => setApproveForm({ ...approveForm, terminal_type: 'pos' })}
+                  className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
+                    approveForm.terminal_type === 'pos'
+                      ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 font-bold'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
                 >
-                  Cancelar
+                  <Monitor className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold">Punto de Venta</p>
+                    <p className="text-[10px] text-slate-400">Mesas y cobros</p>
+                  </div>
                 </button>
                 <button
-                  type="submit"
-                  disabled={actionBusy || !approveForm.label.trim()}
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5"
+                  type="button"
+                  onClick={() => setApproveForm({ ...approveForm, terminal_type: 'kds' })}
+                  className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
+                    approveForm.terminal_type === 'kds'
+                      ? 'border-amber-600 bg-amber-50/50 text-amber-900 font-bold'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
                 >
-                  {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                  Confirmar Aprobación
+                  <Utensils className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold">Cocina (KDS)</p>
+                    <p className="text-[10px] text-slate-400">Comandas en vivo</p>
+                  </div>
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
+            </div>
+
+            <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1 text-[11px] text-slate-500">
+              <p className="break-all">
+                <strong>Serial:</strong> <span className="font-mono">{approveModal.serial}</span>
+              </p>
+              <p>
+                <strong>Dirección IP:</strong> <span className="font-mono">{approveModal.ip_address || '—'}</span>
+              </p>
+            </div>
+          </form>
+        </SettingsModal>
       )}
 
       {/* ── MODAL EDITAR TERMINAL ── */}
       {editTerminalModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-slate-100 animate-scale-in">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
-                  <Edit2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Editar Dispositivo</h3>
-                  <p className="text-xs text-slate-500">Modificar nombre o cambiar función</p>
-                </div>
-              </div>
+        <SettingsModal
+          onClose={() => setEditTerminalModal(null)}
+          title="Editar Dispositivo"
+          subtitle="Modificar nombre o cambiar función"
+          isDirty={
+            editForm.label !== (editTerminalModal.label || '') ||
+            editForm.terminal_type !== (editTerminalModal.terminal_type || 'pos')
+          }
+          disabled={actionBusy}
+          maxWidth="sm:max-w-md"
+          bodyClassName="p-5 sm:p-6 space-y-4"
+          footer={({ requestClose }) => (
+            <div className="flex gap-2">
               <button
-                onClick={() => setEditTerminalModal(null)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                type="button"
+                onClick={requestClose}
+                disabled={actionBusy}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                form="license-edit-form"
+                disabled={actionBusy || !editForm.label.trim()}
+                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                Guardar Cambios
               </button>
             </div>
+          )}
+        >
+          <form id="license-edit-form" onSubmit={handleEditSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Nombre / Alias
+              </label>
+              <input
+                type="text"
+                required
+                value={editForm.label}
+                onChange={(e) => setEditForm({ ...editForm, label: e.target.value })}
+                className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition"
+              />
+            </div>
 
-            <form onSubmit={handleEditSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nombre / Alias
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={editForm.label}
-                  onChange={(e) => setEditForm({ ...editForm, label: e.target.value })}
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Tipo de Función
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditForm({ ...editForm, terminal_type: 'pos' })}
-                    className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 ${
-                      editForm.terminal_type === 'pos'
-                        ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 font-bold'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Monitor className="w-4 h-4 text-indigo-600" />
-                    <div>
-                      <p className="text-xs font-bold">Punto de Venta</p>
-                      <p className="text-[10px] text-slate-400">Mesas y cobros</p>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditForm({ ...editForm, terminal_type: 'kds' })}
-                    className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 ${
-                      editForm.terminal_type === 'kds'
-                        ? 'border-amber-600 bg-amber-50/50 text-amber-900 font-bold'
-                        : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Utensils className="w-4 h-4 text-amber-600" />
-                    <div>
-                      <p className="text-xs font-bold">Cocina (KDS)</p>
-                      <p className="text-[10px] text-slate-400">Comandas en vivo</p>
-                    </div>
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex gap-2 pt-2">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Tipo de Función
+              </label>
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditTerminalModal(null)}
-                  disabled={actionBusy}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition"
+                  onClick={() => setEditForm({ ...editForm, terminal_type: 'pos' })}
+                  className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
+                    editForm.terminal_type === 'pos'
+                      ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 font-bold'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
                 >
-                  Cancelar
+                  <Monitor className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold">Punto de Venta</p>
+                    <p className="text-[10px] text-slate-400">Mesas y cobros</p>
+                  </div>
                 </button>
                 <button
-                  type="submit"
-                  disabled={actionBusy || !editForm.label.trim()}
-                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5"
+                  type="button"
+                  onClick={() => setEditForm({ ...editForm, terminal_type: 'kds' })}
+                  className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
+                    editForm.terminal_type === 'kds'
+                      ? 'border-amber-600 bg-amber-50/50 text-amber-900 font-bold'
+                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
                 >
-                  {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                  Guardar Cambios
+                  <Utensils className="w-4 h-4 text-amber-600 shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold">Cocina (KDS)</p>
+                    <p className="text-[10px] text-slate-400">Comandas en vivo</p>
+                  </div>
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
+            </div>
+          </form>
+        </SettingsModal>
       )}
 
       {/* ── MODAL REVOCAR TERMINAL ── */}
       {revokeModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl border border-red-100 animate-scale-in">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-                <ShieldAlert className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900">¿Revocar Permiso?</h3>
-                <p className="text-xs text-slate-500">
-                  El dispositivo quedará bloqueado de inmediato
-                </p>
-              </div>
+        <SettingsModal
+          onClose={() => setRevokeModal(null)}
+          title="¿Revocar Permiso?"
+          subtitle="El dispositivo quedará bloqueado de inmediato"
+          isDirty={Boolean(revokeReason.trim())}
+          disabled={actionBusy}
+          maxWidth="sm:max-w-md"
+          bodyClassName="p-5 sm:p-6 space-y-4"
+          footer={({ requestClose }) => (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={requestClose}
+                disabled={actionBusy}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                form="license-revoke-form"
+                disabled={actionBusy}
+                className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldOff className="w-4 h-4" />}
+                Revocar Ahora
+              </button>
             </div>
+          )}
+        >
+          {revokeModal.serial === currentSerial && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 font-semibold flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <span>
+                ATENCIÓN: Estás a punto de revocar la PC en la que te encuentras conectado actualmente.
+              </span>
+            </div>
+          )}
 
-            {revokeModal.serial === currentSerial && (
-              <div className="bg-red-50 border border-red-200 rounded-xl p-3 mb-4 text-xs text-red-800 font-semibold flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <span>
-                  ATENCIÓN: Estás a punto de revocar la PC en la que te encuentras conectado actualmente.
-                </span>
-              </div>
-            )}
+          <p className="text-xs text-slate-600 break-words">
+            Terminal: <strong className="text-slate-900">{revokeModal.label || revokeModal.id}</strong> (Serial: <span className="font-mono text-[11px]">{revokeModal.serial.slice(0, 16)}…</span>)
+          </p>
 
-            <p className="text-xs text-slate-600 mb-3">
-              Terminal: <strong className="text-slate-900">{revokeModal.label || revokeModal.id}</strong> (Serial: <span className="font-mono text-[11px]">{revokeModal.serial.slice(0, 16)}…</span>)
-            </p>
-
-            <form onSubmit={handleRevokeSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Motivo de la revocación (opcional)
-                </label>
-                <input
-                  type="text"
-                  value={revokeReason}
-                  onChange={(e) => setRevokeReason(e.target.value)}
-                  placeholder="Ej: Cambio de equipo, extravío, baja de personal"
-                  className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-red-500 focus:ring-2 focus:ring-red-100 outline-none transition"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setRevokeModal(null)}
-                  disabled={actionBusy}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionBusy}
-                  className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5"
-                >
-                  {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldOff className="w-4 h-4" />}
-                  Revocar Ahora
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          <form id="license-revoke-form" onSubmit={handleRevokeSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Motivo de la revocación (opcional)
+              </label>
+              <input
+                type="text"
+                value={revokeReason}
+                onChange={(e) => setRevokeReason(e.target.value)}
+                placeholder="Ej: Cambio de equipo, extravío, baja de personal"
+                className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-red-500 focus:ring-2 focus:ring-red-100 outline-none transition"
+              />
+            </div>
+          </form>
+        </SettingsModal>
       )}
 
       {/* ── MODAL NUEVA LICENCIA (CON PRESETS) ── */}
       {modalNewLicense && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-lg w-full shadow-2xl border border-slate-100 animate-scale-in">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center">
-                  <Shield className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Activar Nueva Licencia</h3>
-                  <p className="text-xs text-slate-500">Selecciona un plan o define parámetros a medida</p>
-                </div>
-              </div>
+        <SettingsModal
+          onClose={() => setModalNewLicense(false)}
+          title="Activar Nueva Licencia"
+          subtitle="Selecciona un plan o define parámetros a medida"
+          isDirty={Boolean(newLicForm.notes?.trim())}
+          disabled={actionBusy}
+          maxWidth="sm:max-w-lg"
+          bodyClassName="p-5 sm:p-6 space-y-4"
+          footer={({ requestClose }) => (
+            <div className="flex gap-2">
               <button
-                onClick={() => setModalNewLicense(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
+                type="button"
+                onClick={requestClose}
+                disabled={actionBusy}
+                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                form="license-new-form"
+                disabled={actionBusy}
+                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                Crear y Activar
               </button>
             </div>
-
-            <div className="mb-4">
-              <label className="block text-xs font-bold text-slate-700 mb-2">
-                Selecciona un Plan / Preset
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => handlePresetSelect(p.id)}
-                    className={`p-3 rounded-2xl border text-left transition ${
-                      selectedPreset === p.id
-                        ? 'border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-200'
-                        : 'border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    <p className="text-xs font-bold text-slate-900">{p.title}</p>
-                    <p className="text-[10px] text-slate-500 mt-0.5">{p.desc}</p>
-                  </button>
-                ))}
-              </div>
+          )}
+        >
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-2">
+              Selecciona un Plan / Preset
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handlePresetSelect(p.id)}
+                  className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                    selectedPreset === p.id
+                      ? 'border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-200'
+                      : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <p className="text-xs font-bold text-slate-900">{p.title}</p>
+                  <p className="text-[10px] text-slate-500 mt-0.5">{p.desc}</p>
+                </button>
+              ))}
             </div>
+          </div>
 
-            <form onSubmit={handleCreateLicense} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tipo (Tier)</label>
-                  <select
-                    value={newLicForm.tier}
-                    onChange={(e) => setNewLicForm({ ...newLicForm, tier: e.target.value })}
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none"
-                  >
-                    <option value="standard">Standard (Sin Vencimiento)</option>
-                    <option value="trial">Trial (Evaluación 30 días)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Límite Terminales (0 = ∞)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={newLicForm.max_terminals}
-                    onChange={(e) => setNewLicForm({ ...newLicForm, max_terminals: e.target.value })}
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none"
-                    placeholder="0 = ilimitadas"
-                  />
-                </div>
+          <form id="license-new-form" onSubmit={handleCreateLicense} className="space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Tipo (Tier)</label>
+                <select
+                  value={newLicForm.tier}
+                  onChange={(e) => setNewLicForm({ ...newLicForm, tier: e.target.value })}
+                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none bg-white"
+                >
+                  <option value="standard">Standard (Sin Vencimiento)</option>
+                  <option value="trial">Trial (Evaluación 30 días)</option>
+                </select>
               </div>
-
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Días de Gracia Offline (Sin Internet)
+                  Límite Terminales (0 = ∞)
                 </label>
                 <input
                   type="number"
-                  min="1"
-                  max="60"
-                  value={newLicForm.offline_grace_days}
-                  onChange={(e) => setNewLicForm({ ...newLicForm, offline_grace_days: e.target.value })}
+                  min="0"
+                  value={newLicForm.max_terminals}
+                  onChange={(e) => setNewLicForm({ ...newLicForm, max_terminals: e.target.value })}
                   className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none"
+                  placeholder="0 = ilimitadas"
                 />
               </div>
+            </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Notas / Referencia</label>
-                <textarea
-                  value={newLicForm.notes}
-                  onChange={(e) => setNewLicForm({ ...newLicForm, notes: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none resize-none"
-                  rows={2}
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Días de Gracia Offline (Sin Internet)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="60"
+                value={newLicForm.offline_grace_days}
+                onChange={(e) => setNewLicForm({ ...newLicForm, offline_grace_days: e.target.value })}
+                className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none"
+              />
+            </div>
 
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalNewLicense(false)}
-                  disabled={actionBusy}
-                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionBusy}
-                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5"
-                >
-                  {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                  Crear y Activar
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Notas / Referencia</label>
+              <textarea
+                value={newLicForm.notes}
+                onChange={(e) => setNewLicForm({ ...newLicForm, notes: e.target.value })}
+                className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none resize-none"
+                rows={2}
+              />
+            </div>
+          </form>
+        </SettingsModal>
       )}
 
       {/* ── MODAL HISTORIAL DE AUDITORÍA ── */}
       {showAuditModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-7 max-w-2xl w-full shadow-2xl border border-slate-100 max-h-[85vh] flex flex-col animate-scale-in">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-700 flex items-center justify-center">
-                  <History className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Historial y Auditoría de Seguridad</h3>
-                  <p className="text-xs text-slate-500">Últimos eventos registrados en el subsistema de licencias</p>
-                </div>
-              </div>
+        <SettingsModal
+          onClose={() => setShowAuditModal(false)}
+          title="Historial y Auditoría de Seguridad"
+          subtitle="Últimos eventos registrados en el subsistema de licencias"
+          isDirty={false}
+          maxWidth="sm:max-w-2xl"
+          bodyClassName="p-5 space-y-2 text-xs"
+          footer={({ requestClose }) => (
+            <div className="text-right">
               <button
-                onClick={() => setShowAuditModal(false)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto py-3 space-y-2 pr-1 text-xs">
-              {audit.length === 0 ? (
-                <p className="p-8 text-center text-slate-400">No hay registros de auditoría aún.</p>
-              ) : (
-                audit.map((a) => (
-                  <div
-                    key={a.id}
-                    className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-mono text-[10px] text-slate-400 shrink-0 w-28">
-                        {fmtDate(a.created_at)}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 font-mono text-[11px] font-bold border border-indigo-100 shrink-0">
-                        {a.action}
-                      </span>
-                      <div className="truncate">
-                        <span className="font-semibold text-slate-800">
-                          {a.actor_name || 'Sistema / Auto'}
-                        </span>
-                        {a.details && (
-                          <span className="text-slate-500 ml-2 font-mono text-[10px]">
-                            {typeof a.details === 'string' ? a.details : JSON.stringify(a.details)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 text-right">
-              <button
-                onClick={() => setShowAuditModal(false)}
-                className="px-5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition"
+                type="button"
+                onClick={requestClose}
+                className="w-full sm:w-auto px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition cursor-pointer"
               >
                 Cerrar
               </button>
             </div>
-          </div>
-        </div>
+          )}
+        >
+          {audit.length === 0 ? (
+            <p className="p-8 text-center text-slate-400">No hay registros de auditoría aún.</p>
+          ) : (
+            audit.map((a) => (
+              <div
+                key={a.id}
+                className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+              >
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                    {fmtDate(a.created_at)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 font-mono text-[11px] font-bold border border-indigo-100 shrink-0">
+                    {a.action}
+                  </span>
+                  <div className="min-w-0 break-words">
+                    <span className="font-semibold text-slate-800">
+                      {a.actor_name || 'Sistema / Auto'}
+                    </span>
+                    {a.details && (
+                      <span className="text-slate-500 ml-2 font-mono text-[10px] break-all">
+                        {typeof a.details === 'string' ? a.details : JSON.stringify(a.details)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </SettingsModal>
       )}
 
       {/* ── MODAL GENÉRICO DE CONFIRMACIÓN CON DISEÑO PREMIUM ── */}

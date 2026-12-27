@@ -109,10 +109,10 @@ export function PmsSection() {
             <div className="w-13 h-13 rounded-2xl bg-teal-50 border border-teal-200/80 flex items-center justify-center text-teal-700 shrink-0 shadow-2xs">
               <BedDouble className="w-7 h-7 stroke-[2.2]" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xl font-black text-slate-900 tracking-tight">Integración Hotel PMS</h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200 whitespace-nowrap shrink-0">
                   {config.sandbox_mode ? 'Modo Sandbox' : 'PMS Externo'}
                 </span>
               </div>
@@ -135,12 +135,12 @@ export function PmsSection() {
       {/* Main Settings Form */}
       <form onSubmit={handleSave} className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-6">
         {/* Toggle Habilitar */}
-        <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-          <div>
+        <div className="flex items-center justify-between gap-3 p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
+          <div className="min-w-0">
             <h4 className="text-sm font-bold text-slate-900">Habilitar Cargos a Habitación</h4>
             <p className="text-xs text-slate-500">Muestra la opción de pago "Cargo a Habitación" en el cobro de comandas</p>
           </div>
-          <label className="relative inline-flex items-center cursor-pointer">
+          <label className="relative inline-flex items-center cursor-pointer shrink-0">
             <input
               type="checkbox"
               checked={Boolean(config.is_enabled)}
@@ -273,17 +273,17 @@ export function PmsSection() {
       {/* Habitaciones Activas de Prueba (Sandbox) */}
       {config.sandbox_mode === 1 && (
         <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <BedDouble className="w-4 h-4 text-teal-600" />
+                <BedDouble className="w-4 h-4 text-teal-600 shrink-0" />
                 Habitaciones Activas para Pruebas (Sandbox)
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
                 Los meseros pueden cobrar a estas habitaciones desde el Punto de Venta usando el buscador:
               </p>
             </div>
-            <span className="px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700">
+            <span className="px-2.5 py-1 rounded-xl text-xs font-extrabold bg-slate-100 text-slate-700 whitespace-nowrap shrink-0">
               {sandboxRooms.length} habitaciones
             </span>
           </div>
@@ -346,8 +346,8 @@ export function PmsSection() {
             Aún no se han registrado cobros a habitaciones desde el POS.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
+          <div className="overflow-x-auto -mx-2 px-2 sm:mx-0 sm:px-0">
+            <table className="w-full min-w-[660px] text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                   <th className="py-2.5 px-3">Habitación</th>

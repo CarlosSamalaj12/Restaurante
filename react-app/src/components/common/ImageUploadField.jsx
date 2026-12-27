@@ -171,17 +171,17 @@ const convertToOptimizedWebP = (file, maxDimension = 1200, quality = 0.85) => {
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <label className="block text-xs font-bold text-slate-700 flex items-center gap-1.5">
-          <ImageIcon className="w-3.5 h-3.5 text-rose-500" />
-          <span>{label}</span>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <label className="block text-xs font-bold text-slate-700 flex items-center gap-1.5 min-w-0">
+          <ImageIcon className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+          <span className="truncate">{label}</span>
         </label>
         <button
           type="button"
           onClick={() => setShowManualUrl(!showManualUrl)}
-          className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 transition flex items-center gap-1"
+          className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 transition flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
         >
-          <LinkIcon className="w-3 h-3" />
+          <LinkIcon className="w-3 h-3 shrink-0" />
           <span>{showManualUrl ? 'Ocultar URL manual' : 'Ingresar URL'}</span>
         </button>
       </div>
@@ -248,18 +248,18 @@ const convertToOptimizedWebP = (file, maxDimension = 1200, quality = 0.85) => {
             </button>
           </div>
 
-          {/* Botón de Cambiar / Reemplazar Imagen al pasar el cursor */}
-          <div className="p-2.5 bg-white border-t border-slate-100 flex items-center justify-between">
-            <span className="text-[11px] font-mono text-slate-500 truncate max-w-[220px]">
+          {/* Botón de Cambiar / Reemplazar Imagen */}
+          <div className="p-2.5 bg-white border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span className="text-[11px] font-mono text-slate-500 truncate min-w-0 flex-1">
               {value}
             </span>
             <button
               type="button"
               disabled={uploading}
               onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 shadow-xs shadow-rose-500/20"
+              className="w-full sm:w-auto justify-center whitespace-nowrap shrink-0 px-3 py-2 sm:py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 transition active:scale-95 shadow-xs shadow-rose-500/20 cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${uploading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${uploading ? 'animate-spin' : ''}`} />
               <span>{uploading ? 'Subiendo...' : 'Cambiar Imagen'}</span>
             </button>
           </div>

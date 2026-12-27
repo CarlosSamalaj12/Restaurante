@@ -224,7 +224,7 @@ export function TicketsSection({ onReload }) {
               </div>
             </div>
 
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
               <div className="w-36 h-20 bg-slate-50 border-2 border-dashed border-slate-300 rounded-xl flex items-center justify-center p-2 overflow-hidden shrink-0">
                 {receiptLogoUrl ? (
                   <img
@@ -237,12 +237,12 @@ export function TicketsSection({ onReload }) {
                 )}
               </div>
 
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
+              <div className="space-y-2 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition-colors cursor-pointer"
+                    className="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition-colors cursor-pointer whitespace-nowrap"
                   >
                     {receiptLogoUrl ? 'Cambiar imagen' : 'Subir logotipo'}
                   </button>
@@ -250,7 +250,7 @@ export function TicketsSection({ onReload }) {
                     <button
                       type="button"
                       onClick={handleRemoveLogo}
-                      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs rounded-xl flex items-center gap-1 transition-colors cursor-pointer"
+                      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs rounded-xl flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Quitar</span>
@@ -403,18 +403,18 @@ export function TicketsSection({ onReload }) {
         {/* COLUMNA DERECHA: PREVISUALIZADOR EN TIEMPO REAL */}
         <div className="lg:col-span-5 bg-slate-50 rounded-2xl border border-slate-200/90 p-4 shadow-2xs flex flex-col items-center">
           
-          <div className="w-full flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-amber-500" />
+          <div className="w-full flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 mb-4">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 flex items-center gap-1.5 whitespace-nowrap">
+              <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
               Vista Previa en Vivo
             </span>
 
             {/* SELECTOR DE VISTA PREVIA */}
-            <div className="flex bg-slate-200/80 p-0.5 rounded-lg border border-slate-300">
+            <div className="flex bg-slate-200/80 p-0.5 rounded-lg border border-slate-300 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setPreviewMode('corte_x')}
-                className={`px-2.5 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-none px-2.5 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer whitespace-nowrap ${
                   previewMode === 'corte_x' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -423,7 +423,7 @@ export function TicketsSection({ onReload }) {
               <button
                 type="button"
                 onClick={() => setPreviewMode('corte_z')}
-                className={`px-2.5 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-none px-2.5 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer whitespace-nowrap ${
                   previewMode === 'corte_z' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -432,7 +432,7 @@ export function TicketsSection({ onReload }) {
               <button
                 type="button"
                 onClick={() => setPreviewMode('precuenta')}
-                className={`px-2.5 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-none px-2.5 py-1 text-[10px] font-bold rounded-md transition-all cursor-pointer whitespace-nowrap ${
                   previewMode === 'precuenta' ? 'bg-white text-blue-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -443,7 +443,7 @@ export function TicketsSection({ onReload }) {
 
           {/* SIMULADOR DE PAPEL TÉRMICO */}
           <div
-            className="w-[310px] bg-white text-black p-4 rounded-xs shadow-2xl select-none"
+            className="w-full max-w-[310px] bg-white text-black p-4 rounded-xs shadow-2xl select-none overflow-x-auto"
             style={{ fontFamily: "'Consolas', 'Lucida Console', Monaco, monospace", fontSize: '11px', lineHeight: 1.25, fontWeight: 700 }}
           >
             

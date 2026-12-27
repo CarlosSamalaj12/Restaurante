@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { m } from 'framer-motion';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
+import { SettingsModal } from './SettingsModal';
 import {
   Loader2,
   Plus,
@@ -67,21 +68,24 @@ export function ProductsSection({ products, categories, productionCenters, produ
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-4">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
         <h2 className="text-lg font-semibold text-gray-900">
-          {products.length} productos
+          {products.length} {products.length === 1 ? 'producto' : 'productos'}
         </h2>
         <button
-          onClick={() => setShowWizard(true)}
-          className="group bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer"
+          onClick={() => {
+            setEditingProduct(null);
+            setShowWizard(true);
+          }}
+          className="group w-full sm:w-auto justify-center whitespace-nowrap shrink-0 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer"
         >
-          <Plus className="w-4 h-4 transition-transform group-hover:rotate-90 duration-200" />
-          Nuevo Producto
+          <Plus className="w-4 h-4 shrink-0 transition-transform group-hover:rotate-90 duration-200" />
+          <span>Nuevo Producto</span>
         </button>
       </div>
 
       {/* Product List */}
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         {products.map(product => {
           const centers = getProductCenters(product.id);
           return (
@@ -89,59 +93,66 @@ export function ProductsSection({ products, categories, productionCenters, produ
               key={product.id}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              className="bg-white rounded-xl p-4 shadow-sm border border-gray-100/80 hover:shadow-md transition-shadow duration-200"
+              className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100/80 hover:shadow-md transition-shadow duration-200"
             >
-              <div className="flex items-center gap-3">
-                {product.image_url ? (
-                  <div className="w-10 h-10 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                    <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
+                  {product.image_url ? (
+                    <div className="w-11 h-11 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                      <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
+                    </div>
+                  ) : (
+                    <div className="shrink-0">
+                      <ProductIconBadge
+                        productName={product.name}
+                        categoryName={product.category_name}
+                        size="md"
+                      />
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-semibold text-gray-900 break-words text-[15px]">{product.name}</p>
+                      {product.categoria_impresion_nombre && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50/80 text-indigo-700 border border-indigo-200/60 shrink-0">
+                          <Printer className="w-3 h-3 text-indigo-500 shrink-0" />
+                          {product.categoria_impresion_nombre}
+                        </span>
+                      )}
+                      {product.centro_exclusivo_nombre && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50/80 text-purple-700 border border-purple-200/60 shrink-0">
+                          <Sparkles className="w-3 h-3 text-purple-500 shrink-0" />
+                          Exclusivo: {product.centro_exclusivo_nombre}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-gray-500 mt-0.5">{product.category_name}</p>
                   </div>
-                ) : (
-                  <ProductIconBadge
-                    productName={product.name}
-                    categoryName={product.category_name}
-                    size="md"
-                  />
-                )}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <p className="font-medium text-gray-900 truncate">{product.name}</p>
-                    {product.categoria_impresion_nombre && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50/80 text-indigo-700 border border-indigo-200/60 shrink-0">
-                        <Printer className="w-3 h-3 text-indigo-500" />
-                        {product.categoria_impresion_nombre}
-                      </span>
-                    )}
-                    {product.centro_exclusivo_nombre && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50/80 text-purple-700 border border-purple-200/60 shrink-0">
-                        <Sparkles className="w-3 h-3 text-purple-500" />
-                        Exclusivo: {product.centro_exclusivo_nombre}
-                      </span>
-                    )}
+                </div>
+
+                <div className="flex items-center justify-between sm:justify-end gap-3 pt-2.5 sm:pt-0 border-t border-gray-100 sm:border-t-0 shrink-0">
+                  <div className="text-left sm:text-right flex-shrink-0">
+                    <p className="font-bold text-gray-900 text-base sm:text-sm">Q {Number(product.base_price).toFixed(2)}</p>
                   </div>
-                  <p className="text-xs text-gray-500">{product.category_name}</p>
-                </div>
-                <div className="text-right flex-shrink-0">
-                  <p className="font-bold text-gray-900">Q {Number(product.base_price).toFixed(2)}</p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    onClick={() => {
-                      setEditingProduct(product);
-                      setShowWizard(true);
-                    }}
-                    className="p-2.5 rounded-xl transition-all duration-200 bg-blue-50/70 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
-                    title="Editar producto"
-                  >
-                    <Edit className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete({ id: product.id, name: product.name })}
-                    className="p-2.5 rounded-xl transition-all duration-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
-                    title="Eliminar producto"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={() => {
+                        setEditingProduct(product);
+                        setShowWizard(true);
+                      }}
+                      className="p-2.5 rounded-xl transition-all duration-200 bg-blue-50/70 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
+                      title="Editar producto"
+                    >
+                      <Edit className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setConfirmDelete({ id: product.id, name: product.name })}
+                      className="p-2.5 rounded-xl transition-all duration-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
+                      title="Eliminar producto"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
               
@@ -190,18 +201,30 @@ export function ProductsSection({ products, categories, productionCenters, produ
       )}
 
       {confirmDelete && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+        <div
+          className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+          onClick={() => setConfirmDelete(null)}
+        >
           <m.div
             initial={{ scale: 0.9, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-white rounded-2xl p-6 w-full max-w-sm mx-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl relative"
           >
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(null)}
+              aria-label="Cerrar"
+              className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+            >
+              <X className="w-4 h-4" />
+            </button>
             <div className="text-center">
               <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
                 <Trash2 className="w-8 h-8 text-red-600" />
               </div>
               <h3 className="text-lg font-semibold text-gray-900 mb-2">Eliminar producto</h3>
-              <p className="text-gray-500 mb-6">
+              <p className="text-gray-500 mb-6 break-words">
                 ¿Estás seguro de eliminar <strong>{confirmDelete.name}</strong>?
               </p>
               <div className="flex gap-3">
@@ -246,7 +269,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
 
   const [step, setStep] = useState(editingProduct ? 8 : 1);
   const [showAdvancedRouting, setShowAdvancedRouting] = useState(false);
-  const [form, setForm] = useState({
+  const initialForm = {
     name: editingProduct?.name || '',
     categoryId: editingProduct?.category_id || '',
     categoriaImpresionId: editingProduct?.categoria_impresion_id || '',
@@ -261,13 +284,16 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
     modifierGroupIds: existingModifierGroupIds,
     recipe: [],
     operationCenterId: editingProduct?.operation_center_id || getExistingCenterId() || ''
-  });
+  };
+  const [form, setForm] = useState(initialForm);
+  const initialFormRef = useRef(initialForm);
   const [loading, setLoading] = useState(false);
   const [modifierSearch, setModifierSearch] = useState('');
   const [inventoryItems, setInventoryItems] = useState([]);
   const toast = useToast();
 
   const isEditing = !!editingProduct;
+  const isDirty = JSON.stringify(form) !== JSON.stringify(initialFormRef.current);
 
   // Filter production centers by selected operation center
   const filteredProductionCenters = form.operationCenterId
@@ -289,7 +315,9 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
   const loadRecipe = async () => {
     try {
       const data = await api.inventory.getRecipe(editingProduct.id);
-      setForm(prev => ({ ...prev, recipe: data.map(r => ({ inventoryItemId: r.inventory_item_id, quantity: r.quantity })) }));
+      const mapped = data.map(r => ({ inventoryItemId: r.inventory_item_id, quantity: r.quantity }));
+      initialFormRef.current = { ...initialFormRef.current, recipe: mapped };
+      setForm(prev => ({ ...prev, recipe: mapped }));
     } catch {}
   };
 
@@ -308,7 +336,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
     { num: 5, label: 'Producción' },
     { num: 6, label: 'Receta' },
     { num: 7, label: 'Modificadores' },
-    { num: 8, label: 'Confirmar' }
+    { num: 8, label: isEditing ? 'Resumen / Foto' : 'Confirmar' }
   ];
 
   const handleNext = () => {
@@ -332,6 +360,21 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
   };
 
   const handleSave = async () => {
+    if (!form.name.trim()) {
+      toast.error('Ingresa el nombre del producto');
+      setStep(1);
+      return;
+    }
+    if (!form.categoryId) {
+      toast.error('Selecciona una categoría');
+      setStep(2);
+      return;
+    }
+    if (!form.basePrice || Number(form.basePrice) <= 0) {
+      toast.error('Ingresa un precio válido');
+      setStep(3);
+      return;
+    }
     setLoading(true);
     try {
       let productId = editingProduct?.id;
@@ -406,50 +449,136 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
     });
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center">
-      <m.div
-        initial={{ y: '100%' }}
-        animate={{ y: 0 }}
-        exit={{ y: '100%' }}
-        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-        className="bg-white w-full sm:max-w-lg lg:max-w-xl sm:rounded-2xl rounded-t-3xl max-h-[95vh] overflow-hidden flex flex-col"
-      >
-        {/* Handle */}
-        <div className="flex justify-center pt-3 pb-2 flex-shrink-0">
-          <div className="w-10 h-1 bg-gray-300 rounded-full" />
-        </div>
+  const headerSteps = isEditing ? (
+    <div className="flex items-center gap-1.5 mt-3 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-none">
+      {steps.map((s) => {
+        const isCurrent = step === s.num;
+        return (
+          <button
+            key={s.num}
+            type="button"
+            onClick={() => setStep(s.num)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+              isCurrent
+                ? 'bg-primary-600 text-white border-primary-600 shadow-xs'
+                : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100'
+            }`}
+          >
+            {s.label}
+          </button>
+        );
+      })}
+    </div>
+  ) : (
+    <div className="flex items-center gap-1 mt-3 overflow-x-auto pb-1 scrollbar-none">
+      {steps.map((s, idx) => {
+        const isDone = step > s.num;
+        const isCurrent = step === s.num;
+        return (
+          <div key={s.num} className="flex items-center flex-shrink-0">
+            <button
+              type="button"
+              disabled={!isDone}
+              onClick={() => isDone && setStep(s.num)}
+              title={s.label}
+              className={`min-w-[26px] h-6 rounded-full flex items-center justify-center text-[11px] font-bold px-1.5 transition-colors ${
+                isDone
+                  ? 'bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer'
+                  : isCurrent
+                  ? 'bg-primary-600 text-white'
+                  : 'bg-gray-100 text-gray-400 cursor-default'
+              }`}
+            >
+              {isDone ? <Check className="w-3 h-3" /> : s.num}
+            </button>
+            {idx < steps.length - 1 && (
+              <div className={`w-3 h-0.5 mx-0.5 ${isDone ? 'bg-emerald-500' : 'bg-gray-200'}`} />
+            )}
+          </div>
+        );
+      })}
+      <span className="text-[11px] text-gray-500 ml-1.5 flex-shrink-0 font-medium">
+        Paso {step} de {steps.length}
+      </span>
+    </div>
+  );
 
-        {/* Header */}
-        <div className="px-6 pb-3 border-b border-gray-100 flex-shrink-0">
-          <h3 className="font-bold text-gray-900 text-lg">{isEditing ? 'Editar Producto' : 'Nuevo Producto'}</h3>
-          {/* Compact Step Indicator */}
-          {!isEditing && (
-            <div className="flex items-center gap-1 mt-3 overflow-x-auto pb-1">
-              {steps.slice(0, -1).map((s, idx) => (
-                <div key={s.num} className="flex items-center flex-shrink-0">
-                  <div className={`
-                    min-w-[28px] h-7 rounded-full flex items-center justify-center text-xs font-bold px-2
-                    ${step > s.num ? 'bg-emerald-500 text-white' : step === s.num ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-400'}
-                  `}>
-                    {step > s.num ? <Check className="w-3.5 h-3.5" /> : s.num}
-                  </div>
-                  {idx < steps.slice(0, -1).length - 1 && (
-                    <div className={`w-4 h-0.5 mx-0.5 ${step > s.num ? 'bg-emerald-500' : 'bg-gray-200'}`} />
-                  )}
-                </div>
-              ))}
-              <span className="text-xs text-gray-500 ml-2 flex-shrink-0">Paso {step} de {steps.length - 1}</span>
-            </div>
+  return (
+    <SettingsModal
+      onClose={onClose}
+      title={isEditing ? 'Editar Producto' : 'Nuevo Producto'}
+      headerExtra={headerSteps}
+      isDirty={isDirty}
+      disabled={loading}
+      maxWidth="sm:max-w-lg lg:max-w-xl"
+      bodyClassName="px-5 sm:px-6 py-5 space-y-6"
+      footer={({ requestClose }) => (
+        <div className="flex gap-3">
+          {isEditing ? (
+            <>
+              <button
+                type="button"
+                onClick={requestClose}
+                disabled={loading}
+                className="flex-1 py-3 bg-gray-100 text-gray-700 font-semibold rounded-xl hover:bg-gray-200 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={loading}
+                className="flex-1 py-3 bg-emerald-600 text-white font-semibold rounded-xl hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Actualizar'}
+              </button>
+            </>
+          ) : (
+            <>
+              {step > 1 ? (
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  className="flex-1 py-3 bg-gray-100 text-gray-700 font-semibold rounded-xl hover:bg-gray-200 transition-colors cursor-pointer"
+                >
+                  Atrás
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={requestClose}
+                  className="flex-1 py-3 bg-gray-100 text-gray-700 font-semibold rounded-xl hover:bg-gray-200 transition-colors cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              )}
+              {step < 8 ? (
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  className="flex-1 py-3 bg-primary-600 text-white font-semibold rounded-xl hover:bg-primary-700 transition-colors cursor-pointer"
+                >
+                  Siguiente
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSave}
+                  disabled={loading}
+                  className="flex-1 py-3 bg-emerald-600 text-white font-semibold rounded-xl hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Crear Producto'}
+                </button>
+              )}
+            </>
           )}
         </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
+      )}
+    >
           {step === 1 && (
             <div className="space-y-6">
               <div>
-                <p className="text-gray-500 text-sm mb-1">Paso 1 de 7</p>
+                {!isEditing && <p className="text-gray-500 text-sm mb-1">Paso 1 de {steps.length}</p>}
                 <h4 className="text-lg font-semibold text-gray-900">¿Cómo se llama el producto?</h4>
               </div>
               <input
@@ -479,16 +608,17 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
           {step === 2 && (
             <div className="space-y-6">
               <div>
-                <p className="text-gray-500 text-sm mb-1">Paso 2 de 7</p>
+                {!isEditing && <p className="text-gray-500 text-sm mb-1">Paso 2 de {steps.length}</p>}
                 <h4 className="text-lg font-semibold text-gray-900">¿A qué categoría pertenece?</h4>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 {categories.map(cat => (
                   <button
                     key={cat.id}
+                    type="button"
                     onClick={() => {
                       setForm({ ...form, categoryId: cat.id });
-                      setStep(3);
+                      if (!isEditing) setStep(3);
                     }}
                     className={`p-4 rounded-xl border-2 text-left transition-all ${
                       form.categoryId === cat.id
@@ -501,7 +631,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
                       size="sm"
                       className="mb-2"
                     />
-                    <p className="font-medium text-gray-900">{cat.name}</p>
+                    <p className="font-medium text-gray-900 break-words text-sm">{cat.name}</p>
                   </button>
                 ))}
               </div>
@@ -511,7 +641,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
           {step === 3 && (
             <div className="space-y-6">
               <div>
-                <p className="text-gray-500 text-sm mb-1">Paso 3 de 7</p>
+                {!isEditing && <p className="text-gray-500 text-sm mb-1">Paso 3 de {steps.length}</p>}
                 <h4 className="text-lg font-semibold text-gray-900">¿Cuál es el precio?</h4>
               </div>
               <div className="relative">
@@ -547,7 +677,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
           {step === 4 && (
             <div className="space-y-6">
               <div>
-                <p className="text-gray-500 text-sm mb-1">Paso 4 de 7</p>
+                {!isEditing && <p className="text-gray-500 text-sm mb-1">Paso 4 de {steps.length}</p>}
                 <h4 className="text-lg font-semibold text-gray-900">¿A qué centro pertenece?</h4>
                 <p className="text-xs text-gray-400 mt-1">Selecciona el local/restaurant donde estará disponible este producto</p>
               </div>
@@ -594,7 +724,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
           {step === 5 && (
             <div className="space-y-6">
               <div>
-                <p className="text-gray-500 text-sm mb-1">Paso 5 de 7</p>
+                {!isEditing && <p className="text-gray-500 text-sm mb-1">Paso 5 de {steps.length}</p>}
                 <h4 className="text-lg font-semibold text-gray-900">¿Dónde se prepara / elabora este producto?</h4>
                 <p className="text-xs text-gray-500 mt-1">
                   Selecciona la cocina, barra o estación responsable. La comanda se imprimirá automáticamente en su ticketera asignada.
@@ -647,14 +777,14 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
                             {/* Printer connection info */}
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                               {printer ? (
-                                <span className="inline-flex items-center gap-1 text-xs font-mono font-medium text-emerald-800 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-lg">
-                                  <Printer className="w-3.5 h-3.5 text-emerald-600" />
+                                <span className="inline-flex flex-wrap items-center gap-1 max-w-full break-all text-xs font-mono font-medium text-emerald-800 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-lg">
+                                  <Printer className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                   <span>{printer.name || center.printer_name}</span>
                                   <span className="text-emerald-600 text-[11px]">({printer.ip}:{printer.port || 9100})</span>
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 text-xs text-amber-700 bg-amber-50 border border-amber-200/70 px-2 py-0.5 rounded-lg">
-                                  <AlertCircle className="w-3.5 h-3.5 text-amber-500" />
+                                  <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                                   <span>Sin ticketera (Solo pantalla KDS)</span>
                                 </span>
                               )}
@@ -752,7 +882,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
           {step === 6 && (
             <div className="space-y-6">
               <div>
-                <p className="text-gray-500 text-sm mb-1">Paso 6 de 7</p>
+                {!isEditing && <p className="text-gray-500 text-sm mb-1">Paso 6 de {steps.length}</p>}
                 <h4 className="text-lg font-semibold text-gray-900">¿Controlar inventario?</h4>
               </div>
               <label className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl">
@@ -781,7 +911,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
                               recipe[idx] = { ...recipe[idx], inventoryItemId: Number(e.target.value) };
                               setForm({ ...form, recipe });
                             }}
-                            className="flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm"
+                            className="flex-1 min-w-0 border border-gray-200 rounded-lg px-2.5 py-2 text-sm bg-white"
                           >
                             <option value="">Seleccionar...</option>
                             {inventoryItems.map(item => (
@@ -798,12 +928,13 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
                               recipe[idx] = { ...recipe[idx], quantity: Number(e.target.value) };
                               setForm({ ...form, recipe });
                             }}
-                            className="w-20 border border-gray-200 rounded-lg px-3 py-2 text-sm"
+                            className="w-20 shrink-0 border border-gray-200 rounded-lg px-2.5 py-2 text-sm bg-white"
                             placeholder="0"
                           />
                           <button
+                            type="button"
                             onClick={() => setForm({ ...form, recipe: form.recipe.filter((_, i) => i !== idx) })}
-                            className="p-2 text-red-500 hover:bg-red-50 rounded-lg"
+                            className="p-2 shrink-0 text-red-500 hover:bg-red-50 rounded-lg"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -825,7 +956,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
           {step === 7 && (
             <div className="space-y-6">
               <div>
-                <p className="text-gray-500 text-sm mb-1">Paso 7 de 7</p>
+                {!isEditing && <p className="text-gray-500 text-sm mb-1">Paso 7 de {steps.length}</p>}
                 <h4 className="text-lg font-semibold text-gray-900">¿Qué modificadores necesita?</h4>
                 <p className="text-xs text-gray-400 mt-1">Selecciona los grupos de opciones disponibles para este producto</p>
               </div>
@@ -878,43 +1009,45 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
           )}
 
           {step === 8 && (
-            <div className="space-y-6">
+            <div className="space-y-5">
               <div>
-                <h4 className="text-lg font-semibold text-gray-900">Confirma los datos</h4>
+                <h4 className="text-lg font-semibold text-gray-900">
+                  {isEditing ? 'Resumen y Foto del Producto' : 'Confirma los datos'}
+                </h4>
               </div>
-              <div className="bg-gray-50 rounded-xl p-5 space-y-4">
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Producto</span>
-                  <span className="font-bold text-gray-900">{form.name}</span>
+              <div className="bg-gray-50 rounded-xl p-4 sm:p-5 space-y-3.5">
+                <div className="flex justify-between items-start gap-3">
+                  <span className="text-gray-500 text-sm shrink-0">Producto</span>
+                  <span className="font-bold text-gray-900 text-right break-words min-w-0">{form.name}</span>
                 </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Centro</span>
-                  <span className="font-medium text-gray-900">
+                <div className="flex justify-between items-start gap-3">
+                  <span className="text-gray-500 text-sm shrink-0">Centro</span>
+                  <span className="font-medium text-gray-900 text-right break-words min-w-0">
                     {centers?.find(c => c.id === form.operationCenterId)?.name || 'No asignado'}
                   </span>
                 </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Categoría</span>
-                  <span className="font-medium text-gray-900">
+                <div className="flex justify-between items-start gap-3">
+                  <span className="text-gray-500 text-sm shrink-0">Categoría</span>
+                  <span className="font-medium text-gray-900 text-right break-words min-w-0">
                     {categories.find(c => c.id === form.categoryId)?.name}
                   </span>
                 </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Precio</span>
-                  <span className="font-bold text-primary-600">Q {Number(form.basePrice).toFixed(2)}</span>
+                <div className="flex justify-between items-center gap-3">
+                  <span className="text-gray-500 text-sm shrink-0">Precio</span>
+                  <span className="font-bold text-primary-600 whitespace-nowrap">Q {Number(form.basePrice).toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between items-start py-1">
-                  <span className="text-gray-500 text-sm">Estación y Ticketera</span>
-                  <div className="text-right">
+                <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-1.5 py-1">
+                  <span className="text-gray-500 text-sm shrink-0">Estación y Ticketera</span>
+                  <div className="sm:text-right space-y-1 min-w-0">
                     {form.productionCenterIds.length > 0 ? (
                       form.productionCenterIds.map(id => {
                         const c = productionCenters.find(pc => pc.id === id);
                         const p = getCenterPrinterInfo(c || {});
                         return (
-                          <div key={id} className="text-sm font-medium text-gray-900 flex items-center justify-end gap-1.5 mb-0.5">
+                          <div key={id} className="text-sm font-medium text-gray-900 flex flex-wrap items-center sm:justify-end gap-1.5">
                             <span>{c?.name}</span>
                             {p ? (
-                              <span className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-1.5 py-0.5 rounded font-mono">
+                              <span className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-1.5 py-0.5 rounded font-mono break-all">
                                 🖨️ {p.name || 'Ticketera'} ({p.ip})
                               </span>
                             ) : (
@@ -933,20 +1066,20 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
                   </div>
                 </div>
                 {form.categoriaImpresionId && (
-                  <div className="flex justify-between items-center py-1">
-                    <span className="text-gray-500 text-sm">Cat. Impresión</span>
-                    <span className="font-medium text-gray-900 text-right text-sm">
+                  <div className="flex justify-between items-start gap-3 py-1">
+                    <span className="text-gray-500 text-sm shrink-0">Cat. Impresión</span>
+                    <span className="font-medium text-gray-900 text-right text-sm break-words min-w-0">
                       {printCategories.find(pc => pc.id === form.categoriaImpresionId)?.nombre}
                     </span>
                   </div>
                 )}
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Inventario</span>
-                  <span className="font-medium text-gray-900">{form.trackInventory ? `Sí (${form.recipe.length} insumos)` : 'No'}</span>
+                <div className="flex justify-between items-center gap-3">
+                  <span className="text-gray-500 text-sm shrink-0">Inventario</span>
+                  <span className="font-medium text-gray-900 text-right text-sm">{form.trackInventory ? `Sí (${form.recipe.length} insumos)` : 'No'}</span>
                 </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-gray-500">Modificadores</span>
-                  <span className="font-medium text-gray-900 text-right text-sm">
+                <div className="flex justify-between items-start gap-3">
+                  <span className="text-gray-500 text-sm shrink-0">Modificadores</span>
+                  <span className="font-medium text-gray-900 text-right text-sm break-words min-w-0">
                     {form.modifierGroupIds.length > 0
                       ? form.modifierGroupIds.map(id => modifierGroups?.find(g => g.id === id)?.name).join(', ')
                       : 'Ninguno'}
@@ -998,44 +1131,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
               </div>
             </div>
           )}
-        </div>
-
-        {/* Footer */}
-        <div className="p-6 border-t border-gray-100 flex gap-3 flex-shrink-0">
-          {step > 1 ? (
-            <button
-              onClick={handleBack}
-              className="flex-1 py-4 bg-gray-100 text-gray-700 font-medium rounded-xl hover:bg-gray-200 transition-colors"
-            >
-              Atrás
-            </button>
-          ) : (
-            <button
-              onClick={onClose}
-              className="flex-1 py-4 bg-gray-100 text-gray-700 font-medium rounded-xl hover:bg-gray-200 transition-colors"
-            >
-              Cancelar
-            </button>
-          )}
-          {step < 8 ? (
-            <button
-              onClick={handleNext}
-              className="flex-1 py-4 bg-primary-600 text-white font-medium rounded-xl hover:bg-primary-700 transition-colors"
-            >
-              Siguiente
-            </button>
-          ) : (
-            <button
-              onClick={handleSave}
-              disabled={loading}
-              className="flex-1 py-4 bg-emerald-600 text-white font-medium rounded-xl hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : isEditing ? 'Actualizar' : 'Crear Producto'}
-            </button>
-          )}
-        </div>
-      </m.div>
-    </div>
+    </SettingsModal>
   );
 }
 

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { SettingsModal } from './SettingsModal';
 import {
   Loader2,
   Plus,
@@ -215,22 +216,10 @@ export function RolesSection({ roles, permissions, permByRole, rolesByUser, staf
     });
   };
 
-  if (showCreate) {
-    return (
-      <CreateRoleModal
-        onClose={() => setShowCreate(false)}
-        onCreated={() => {
-          setShowCreate(false);
-          onReload();
-        }}
-      />
-    );
-  }
-
   return (
     <div>
-      <div className="flex justify-between items-center mb-4">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
+        <div className="min-w-0">
           <h2 className="text-lg font-semibold text-gray-900">Roles y Control de Acceso</h2>
           <p className="text-xs text-gray-500">
             Define la pantalla a la que entra cada empleado y qué módulos tiene permitido utilizar.
@@ -238,10 +227,10 @@ export function RolesSection({ roles, permissions, permByRole, rolesByUser, staf
         </div>
         <button
           onClick={() => setShowCreate(true)}
-          className="group bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer"
+          className="group w-full sm:w-auto justify-center whitespace-nowrap shrink-0 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer"
         >
-          <Plus className="w-4 h-4 transition-transform group-hover:rotate-90 duration-200" />
-          Nuevo Rol
+          <Plus className="w-4 h-4 shrink-0 transition-transform group-hover:rotate-90 duration-200" />
+          <span>Nuevo Rol</span>
         </button>
       </div>
 
@@ -378,7 +367,7 @@ export function RolesSection({ roles, permissions, permByRole, rolesByUser, staf
                   </span>
                 </div>
 
-                <div className="space-y-4 max-h-[50vh] overflow-y-auto pr-1">
+                <div className="space-y-4 lg:max-h-[55vh] lg:overflow-y-auto lg:pr-1">
                   {Object.entries(permsByModule).map(([moduleCode, perms]) => {
                     const modConfig = MODULE_CONFIG[moduleCode] || {
                       label: moduleCode.toUpperCase(),
@@ -459,7 +448,7 @@ export function RolesSection({ roles, permissions, permByRole, rolesByUser, staf
               </div>
 
               {/* Barra Flotante / Sticky de Guardar Cambios */}
-              <div className="pt-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-white sticky bottom-0">
+              <div className="pt-4 pb-1 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white sm:sticky sm:bottom-0">
                 <div className="text-xs">
                   {hasChanges ? (
                     <span className="inline-flex items-center gap-1.5 font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
@@ -471,13 +460,13 @@ export function RolesSection({ roles, permissions, permByRole, rolesByUser, staf
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 w-full sm:w-auto">
                   {hasChanges && (
                     <button
                       type="button"
                       onClick={handleResetChanges}
                       disabled={isSaving}
-                      className="px-3.5 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 rounded-xl transition-colors flex items-center gap-1.5"
+                      className="px-3.5 py-2.5 sm:py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 rounded-xl transition-colors flex items-center justify-center gap-1.5 shrink-0"
                     >
                       <Undo2 className="w-3.5 h-3.5" />
                       Descartar
@@ -487,7 +476,7 @@ export function RolesSection({ roles, permissions, permByRole, rolesByUser, staf
                     type="button"
                     onClick={handleSavePermissions}
                     disabled={!hasChanges || isSaving}
-                    className="px-5 py-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+                    className="flex-1 sm:flex-none justify-center px-5 py-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2 transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
                   >
                     {isSaving ? (
                       <>
@@ -497,7 +486,7 @@ export function RolesSection({ roles, permissions, permByRole, rolesByUser, staf
                     ) : (
                       <>
                         <Save className="w-4 h-4" />
-                        <span>Guardar Ajustes de Permisos</span>
+                        <span>Guardar Ajustes</span>
                       </>
                     )}
                   </button>
@@ -512,6 +501,16 @@ export function RolesSection({ roles, permissions, permByRole, rolesByUser, staf
           )}
         </div>
       </div>
+
+      {showCreate && (
+        <CreateRoleModal
+          onClose={() => setShowCreate(false)}
+          onCreated={() => {
+            setShowCreate(false);
+            onReload();
+          }}
+        />
+      )}
 
       {showUserAssign && selectedRole && (
         <AssignUsersModal
@@ -571,67 +570,23 @@ function CreateRoleModal({ onClose, onCreated }) {
     }
   };
 
+  const isDirty = Boolean(name.trim() || slug.trim() || description.trim() || defaultView !== 'tables');
+
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-4">
-      <div className="bg-white w-full sm:max-w-md rounded-2xl p-6 shadow-xl space-y-4">
-        <h3 className="font-bold text-gray-900 text-lg">Nuevo Rol</h3>
-
-        <div>
-          <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wide">Nombre</label>
-          <input
-            type="text"
-            value={name}
-            onChange={(e) => {
-              setName(e.target.value);
-              setSlug(e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
-            }}
-            className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-primary-500 focus:outline-none"
-            placeholder="Ej: Mesero de Terraza"
-            autoFocus
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wide">Identificador (Slug)</label>
-          <input
-            type="text"
-            value={slug}
-            onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''))}
-            className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 font-mono text-gray-600 focus:outline-none"
-            placeholder="mesero_terraza"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wide">Pantalla Inicial al Entrar</label>
-          <select
-            value={defaultView}
-            onChange={(e) => setDefaultView(e.target.value)}
-            className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-primary-500 focus:outline-none bg-white font-medium"
-          >
-            <option value="tables">Mesas y Áreas (Recomendado Meseros)</option>
-            <option value="dashboard">Inicio / Dashboard (Admin / Gerente)</option>
-            <option value="kds">Cocina / KDS (Cocineros y Barra)</option>
-            <option value="shifts">Turnos y Cajas (Cajeros)</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wide">Descripción</label>
-          <input
-            type="text"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-primary-500 focus:outline-none"
-            placeholder="Descripción de funciones"
-          />
-        </div>
-
-        <div className="flex gap-2.5 pt-2">
+    <SettingsModal
+      onClose={onClose}
+      title="Nuevo Rol"
+      isDirty={isDirty}
+      disabled={loading}
+      maxWidth="sm:max-w-md"
+      bodyClassName="p-5 sm:p-6 space-y-4"
+      footer={({ requestClose }) => (
+        <div className="flex gap-2.5">
           <button
             type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl transition-colors"
+            onClick={requestClose}
+            disabled={loading}
+            className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
           >
             Cancelar
           </button>
@@ -644,13 +599,65 @@ function CreateRoleModal({ onClose, onCreated }) {
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Crear Rol'}
           </button>
         </div>
+      )}
+    >
+      <div>
+        <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wide">Nombre</label>
+        <input
+          type="text"
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setSlug(e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''));
+          }}
+          className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-primary-500 focus:outline-none"
+          placeholder="Ej: Mesero de Terraza"
+          autoFocus
+        />
       </div>
-    </div>
+
+      <div>
+        <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wide">Identificador (Slug)</label>
+        <input
+          type="text"
+          value={slug}
+          onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, ''))}
+          className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 font-mono text-gray-600 focus:outline-none"
+          placeholder="mesero_terraza"
+        />
+      </div>
+
+      <div>
+        <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wide">Pantalla Inicial al Entrar</label>
+        <select
+          value={defaultView}
+          onChange={(e) => setDefaultView(e.target.value)}
+          className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-primary-500 focus:outline-none bg-white font-medium"
+        >
+          <option value="tables">Mesas y Áreas (Recomendado Meseros)</option>
+          <option value="dashboard">Inicio / Dashboard (Admin / Gerente)</option>
+          <option value="kds">Cocina / KDS (Cocineros y Barra)</option>
+          <option value="shifts">Turnos y Cajas (Cajeros)</option>
+        </select>
+      </div>
+
+      <div>
+        <label className="block text-xs font-bold text-gray-700 mb-1 uppercase tracking-wide">Descripción</label>
+        <input
+          type="text"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          className="w-full px-3.5 py-2.5 border border-gray-200 rounded-xl text-sm focus:border-primary-500 focus:outline-none"
+          placeholder="Descripción de funciones"
+        />
+      </div>
+    </SettingsModal>
   );
 }
 
 function AssignUsersModal({ role, staffUsers, rolesByUser, roles, onClose, onAssigned }) {
   const [selectedUserIds, setSelectedUserIds] = useState([]);
+  const [initialUserIds, setInitialUserIds] = useState([]);
   const toast = useToast();
 
   useEffect(() => {
@@ -659,7 +666,12 @@ function AssignUsersModal({ role, staffUsers, rolesByUser, roles, onClose, onAss
       if (rids.includes(role.id)) userIds.push(Number(uid));
     }
     setSelectedUserIds(userIds);
+    setInitialUserIds(userIds);
   }, [role, rolesByUser]);
+
+  const isDirty =
+    selectedUserIds.length !== initialUserIds.length ||
+    selectedUserIds.some((id) => !initialUserIds.includes(id));
 
   const toggleUser = (userId) => {
     setSelectedUserIds((prev) =>
@@ -689,45 +701,19 @@ function AssignUsersModal({ role, staffUsers, rolesByUser, roles, onClose, onAss
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-4">
-      <div className="bg-white w-full sm:max-w-md rounded-2xl p-6 shadow-xl space-y-4">
-        <div>
-          <h3 className="font-bold text-gray-900 text-lg">Asignar Empleados</h3>
-          <p className="text-xs text-gray-500">
-            Selecciona qué empleados tendrán el rol: <strong>{role.name}</strong>
-          </p>
-        </div>
-        <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-          {staffUsers.map((user) => {
-            const isChecked = selectedUserIds.includes(user.id);
-            return (
-              <label
-                key={user.id}
-                className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
-                  isChecked
-                    ? 'border-primary-500 bg-primary-50/70 font-semibold'
-                    : 'border-gray-200 bg-gray-50/40 hover:bg-gray-100'
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={isChecked}
-                  onChange={() => toggleUser(user.id)}
-                  className="w-4 h-4 text-primary-600 rounded border-gray-300 focus:ring-primary-500 cursor-pointer"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-gray-900 truncate">{user.full_name}</p>
-                  <p className="text-[10px] text-gray-400 font-mono">PIN: {user.pin_code || '---'}</p>
-                </div>
-              </label>
-            );
-          })}
-        </div>
-        <div className="flex gap-2.5 pt-2">
+    <SettingsModal
+      onClose={onClose}
+      title="Asignar Empleados"
+      subtitle={`Selecciona qué empleados tendrán el rol: ${role.name}`}
+      isDirty={isDirty}
+      maxWidth="sm:max-w-md"
+      bodyClassName="p-5 space-y-1.5"
+      footer={({ requestClose }) => (
+        <div className="flex gap-2.5">
           <button
             type="button"
-            onClick={onClose}
-            className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl transition-colors"
+            onClick={requestClose}
+            className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl transition-colors cursor-pointer"
           >
             Cancelar
           </button>
@@ -739,7 +725,32 @@ function AssignUsersModal({ role, staffUsers, rolesByUser, roles, onClose, onAss
             Guardar Asignaciones
           </button>
         </div>
-      </div>
-    </div>
+      )}
+    >
+      {staffUsers.map((user) => {
+        const isChecked = selectedUserIds.includes(user.id);
+        return (
+          <label
+            key={user.id}
+            className={`flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
+              isChecked
+                ? 'border-primary-500 bg-primary-50/70 font-semibold'
+                : 'border-gray-200 bg-gray-50/40 hover:bg-gray-100'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={isChecked}
+              onChange={() => toggleUser(user.id)}
+              className="w-4 h-4 text-primary-600 rounded border-gray-300 focus:ring-primary-500 cursor-pointer shrink-0"
+            />
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-bold text-gray-900 truncate">{user.full_name}</p>
+              <p className="text-[10px] text-gray-400 font-mono">PIN: {user.pin_code || '---'}</p>
+            </div>
+          </label>
+        );
+      })}
+    </SettingsModal>
   );
 }

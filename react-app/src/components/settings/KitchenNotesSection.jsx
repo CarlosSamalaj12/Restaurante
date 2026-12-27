@@ -1,7 +1,8 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { m, AnimatePresence } from 'framer-motion';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
+import { SettingsModal } from './SettingsModal';
 import {
   ChefHat,
   Plus,
@@ -38,6 +39,12 @@ export function KitchenNotesSection({ notes = [], onReload }) {
     sortOrder: 0,
     isActive: true,
   });
+  const initialFormRef = useRef({
+    label: '',
+    category: 'General',
+    sortOrder: 0,
+    isActive: true,
+  });
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -65,27 +72,26 @@ export function KitchenNotesSection({ notes = [], onReload }) {
   }, [notes, searchTerm, selectedCategoryFilter]);
 
   const handleOpenForm = (note = null) => {
-    if (note) {
-      setEditingNote(note);
-      setForm({
-        label: note.label || '',
-        category: note.category || 'General',
-        sortOrder: note.sort_order ?? 0,
-        isActive: note.is_active !== 0,
-      });
-    } else {
-      setEditingNote(null);
-      // Sugerir el siguiente número de orden
-      const maxSort = notes.reduce((max, n) => Math.max(max, Number(n.sort_order || 0)), 0);
-      setForm({
-        label: '',
-        category: 'General',
-        sortOrder: maxSort + 1,
-        isActive: true,
-      });
-    }
+    const nextForm = note
+      ? {
+          label: note.label || '',
+          category: note.category || 'General',
+          sortOrder: note.sort_order ?? 0,
+          isActive: note.is_active !== 0,
+        }
+      : {
+          label: '',
+          category: 'General',
+          sortOrder: notes.reduce((max, n) => Math.max(max, Number(n.sort_order || 0)), 0) + 1,
+          isActive: true,
+        };
+    setEditingNote(note || null);
+    initialFormRef.current = nextForm;
+    setForm(nextForm);
     setShowForm(true);
   };
+
+  const isFormDirty = JSON.stringify(form) !== JSON.stringify(initialFormRef.current);
 
   const handleCloseForm = () => {
     setShowForm(false);
@@ -182,9 +188,9 @@ export function KitchenNotesSection({ notes = [], onReload }) {
         <button
           type="button"
           onClick={() => handleOpenForm()}
-          className="group bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer shrink-0"
+          className="group w-full md:w-auto justify-center whitespace-nowrap bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer shrink-0"
         >
-          <Plus className="w-4 h-4 transition-transform group-hover:rotate-90 duration-200" />
+          <Plus className="w-4 h-4 shrink-0 transition-transform group-hover:rotate-90 duration-200" />
           <span>Nueva Observación</span>
         </button>
       </div>
@@ -355,173 +361,146 @@ export function KitchenNotesSection({ notes = [], onReload }) {
       )}
 
       {/* Modal Formulario Crear / Editar */}
-      <AnimatePresence>
-        {showForm && (
-          <div
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4"
-            onClick={handleCloseForm}
-          >
-            <m.div
-              initial={{ scale: 0.95, opacity: 0, y: 10 }}
-              animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: 10 }}
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-3xl w-full max-w-md shadow-2xl overflow-hidden border border-gray-100"
-            >
-              <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-slate-50/50">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                    <ChefHat className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-gray-900 text-base leading-tight">
-                      {editingNote ? 'Editar Observación' : 'Nueva Observación para Cocina'}
-                    </h3>
-                    <p className="text-xs text-gray-500">
-                      {editingNote ? 'Modifica el texto o categoría' : 'Crea un atajo rápido para comandas'}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCloseForm}
-                  className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-500 flex items-center justify-center text-xs transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSave} className="p-6 space-y-4">
-                {/* Nombre de la Observación */}
-                <div>
-                  <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-1.5">
-                    Texto de la Observación *
-                  </label>
-                  <input
-                    type="text"
-                    value={form.label}
-                    onChange={(e) => setForm({ ...form, label: e.target.value })}
-                    placeholder="Ej: Sin cebolla, Bien cocido, Salsa aparte..."
-                    autoFocus
-                    required
-                    className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all font-medium text-gray-900"
-                  />
-                  <span className="text-[11px] text-gray-400 mt-1 block">
-                    Este es el texto exacto que aparecerá en el botón y se imprimirá en cocina.
-                  </span>
-                </div>
-
-                {/* Categoría */}
-                <div>
-                  <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-1.5">
-                    Categoría / Grupo
-                  </label>
-                  <input
-                    type="text"
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
-                    placeholder="Ej: Cocción, Ingredientes, Empaque, etc."
-                    className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all mb-2"
-                  />
-                  <div className="flex flex-wrap gap-1.5">
-                    {PRESET_CATEGORIES.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setForm({ ...form, category: preset })}
-                        className={`text-[11px] px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
-                          form.category === preset
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Orden de Visualización */}
-                <div>
-                  <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-1.5">
-                    Orden de Visualización
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={form.sortOrder}
-                    onChange={(e) => setForm({ ...form, sortOrder: Number(e.target.value) })}
-                    className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all"
-                  />
-                  <span className="text-[11px] text-gray-400 mt-1 block">
-                    Los números más bajos aparecen primero a la izquierda de la lista.
-                  </span>
-                </div>
-
-                {/* Switch Estado Activo */}
-                <div className="pt-2">
-                  <label className="flex items-center gap-3 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={form.isActive}
-                      onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                      className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                    />
-                    <div>
-                      <span className="text-sm font-semibold text-gray-800 block">
-                        Opción Activa
-                      </span>
-                      <span className="text-xs text-gray-500 block">
-                        Si está inactiva no se mostrará a los meseros en la comanda.
-                      </span>
-                    </div>
-                  </label>
-                </div>
-
-                {/* Vista previa viva */}
-                {form.label.trim() && (
-                  <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl">
-                    <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">
-                      Previsualización del botón:
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white shadow-2xs">
-                      + {form.label.trim()}
-                    </span>
-                  </div>
+      {showForm && (
+        <SettingsModal
+          onClose={handleCloseForm}
+          title={editingNote ? 'Editar Observación' : 'Nueva Observación para Cocina'}
+          subtitle={editingNote ? 'Modifica el texto o categoría' : 'Crea un atajo rápido para comandas'}
+          isDirty={isFormDirty}
+          disabled={saving}
+          maxWidth="sm:max-w-md"
+          bodyClassName="p-5 sm:p-6 space-y-4"
+          footer={({ requestClose }) => (
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={requestClose}
+                disabled={saving}
+                className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl font-semibold text-xs text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="flex-1 sm:flex-none px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white rounded-xl font-semibold text-xs flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Guardando...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{editingNote ? 'Guardar Cambios' : 'Crear Observación'}</span>
+                  </>
                 )}
-
-                <div className="pt-4 border-t border-gray-100 flex items-center justify-end gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleCloseForm}
-                    className="px-4 py-2.5 rounded-xl font-semibold text-xs text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white rounded-xl font-semibold text-xs flex items-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    {saving ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Guardando...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>{editingNote ? 'Guardar Cambios' : 'Crear Observación'}</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </m.div>
+              </button>
+            </div>
+          )}
+        >
+          {/* Nombre de la Observación */}
+          <div>
+            <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-1.5">
+              Texto de la Observación *
+            </label>
+            <input
+              type="text"
+              value={form.label}
+              onChange={(e) => setForm({ ...form, label: e.target.value })}
+              placeholder="Ej: Sin cebolla, Bien cocido, Salsa aparte..."
+              autoFocus
+              required
+              className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all font-medium text-gray-900"
+            />
+            <span className="text-[11px] text-gray-400 mt-1 block">
+              Este es el texto exacto que aparecerá en el botón y se imprimirá en cocina.
+            </span>
           </div>
-        )}
-      </AnimatePresence>
+
+          {/* Categoría */}
+          <div>
+            <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-1.5">
+              Categoría / Grupo
+            </label>
+            <input
+              type="text"
+              value={form.category}
+              onChange={(e) => setForm({ ...form, category: e.target.value })}
+              placeholder="Ej: Cocción, Ingredientes, Empaque, etc."
+              className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all mb-2"
+            />
+            <div className="flex flex-wrap gap-1.5">
+              {PRESET_CATEGORIES.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setForm({ ...form, category: preset })}
+                  className={`text-[11px] px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                    form.category === preset
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Orden de Visualización */}
+          <div>
+            <label className="text-xs font-bold text-gray-700 uppercase tracking-wider block mb-1.5">
+              Orden de Visualización
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.sortOrder}
+              onChange={(e) => setForm({ ...form, sortOrder: Number(e.target.value) })}
+              className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all"
+            />
+            <span className="text-[11px] text-gray-400 mt-1 block">
+              Los números más bajos aparecen primero a la izquierda de la lista.
+            </span>
+          </div>
+
+          {/* Switch Estado Activo */}
+          <div className="pt-2">
+            <label className="flex items-center gap-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={form.isActive}
+                onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+                className="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+              />
+              <div>
+                <span className="text-sm font-semibold text-gray-800 block">
+                  Opción Activa
+                </span>
+                <span className="text-xs text-gray-500 block">
+                  Si está inactiva no se mostrará a los meseros en la comanda.
+                </span>
+              </div>
+            </label>
+          </div>
+
+          {/* Vista previa viva */}
+          {form.label.trim() && (
+            <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl">
+              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block mb-1">
+                Previsualización del botón:
+              </span>
+              <span className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-600 text-white shadow-2xs">
+                + {form.label.trim()}
+              </span>
+            </div>
+          )}
+        </SettingsModal>
+      )}
 
       {/* Modal Confirmar Eliminación */}
       <AnimatePresence>

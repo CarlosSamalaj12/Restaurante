@@ -164,7 +164,7 @@ export function SystemSection({ restaurantName, tipPercent, logoUrl, loginBgUrl,
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Logo del Restaurante
             </label>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
               <div className="w-20 h-20 rounded-xl border-2 border-dashed border-gray-300 flex items-center justify-center overflow-hidden bg-gray-50 shrink-0">
                 {logoPreview ? (
                   <img
@@ -214,7 +214,7 @@ export function SystemSection({ restaurantName, tipPercent, logoUrl, loginBgUrl,
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Fondo de pantalla de inicio de sesión
             </label>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
               <div className="w-32 h-20 rounded-xl border-2 border-dashed border-gray-300 flex items-center justify-center overflow-hidden bg-gray-50 shrink-0">
                 {bgPreview ? (
                   <img

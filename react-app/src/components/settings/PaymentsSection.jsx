@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   CreditCard,
   Banknote,
@@ -21,6 +21,7 @@ import {
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { SettingsModal } from './SettingsModal';
 
 const SYSTEM_METHODS = ['cash', 'card', 'cxc'];
 
@@ -82,6 +83,14 @@ export function PaymentsSection({ methods = [], onReload }) {
     sortOrder: 1,
     appliesTip: true,
   });
+  const initialFormRef = useRef({
+    code: '',
+    label: '',
+    isActive: true,
+    sortOrder: 1,
+    appliesTip: true,
+  });
+  const isFormDirty = JSON.stringify(formData) !== JSON.stringify(initialFormRef.current);
 
   const fetchMethods = useCallback(async () => {
     try {
@@ -107,26 +116,30 @@ export function PaymentsSection({ methods = [], onReload }) {
   const handleOpenCreate = () => {
     setIsEditing(false);
     setCodeManuallyEdited(false);
-    setFormData({
+    const nextForm = {
       code: '',
       label: '',
       isActive: true,
       sortOrder: (methods?.length || 0) + 1,
       appliesTip: true,
-    });
+    };
+    initialFormRef.current = nextForm;
+    setFormData(nextForm);
     setModalOpen(true);
   };
 
   const handleOpenEdit = (method) => {
     setIsEditing(true);
     setCodeManuallyEdited(true);
-    setFormData({
+    const nextForm = {
       code: method.code,
       label: method.label,
       isActive: method.is_active !== false && method.is_active !== 0,
       sortOrder: method.sort_order ?? 0,
       appliesTip: method.applies_tip !== false && method.applies_tip !== 0,
-    });
+    };
+    initialFormRef.current = nextForm;
+    setFormData(nextForm);
     setModalOpen(true);
   };
 
@@ -249,9 +262,9 @@ export function PaymentsSection({ methods = [], onReload }) {
 
         <button
           onClick={handleOpenCreate}
-          className="group bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer"
+          className="group w-full sm:w-auto justify-center whitespace-nowrap shrink-0 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98] cursor-pointer"
         >
-          <Plus className="w-4 h-4 transition-transform group-hover:rotate-90 duration-200" />
+          <Plus className="w-4 h-4 shrink-0 transition-transform group-hover:rotate-90 duration-200" />
           <span>Nueva Forma de Pago</span>
         </button>
       </div>
@@ -275,26 +288,26 @@ export function PaymentsSection({ methods = [], onReload }) {
             >
               <div>
                 <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
                     <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border border-black/5 ${bg}`}>
                       <Icon className="w-6 h-6" />
                     </div>
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-semibold text-gray-900 text-base">{method.label}</h3>
+                        <h3 className="font-semibold text-gray-900 text-base break-words">{method.label}</h3>
                         {isSystem && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200">
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200 shrink-0">
                             Sistema
                           </span>
                         )}
                       </div>
-                      <p className="text-xs font-mono text-gray-400 mt-0.5">
+                      <p className="text-xs font-mono text-gray-400 mt-0.5 truncate">
                         código: <span className="font-semibold text-gray-600">{method.code}</span>
                       </p>
                     </div>
                   </div>
 
-                  <span className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 ${
+                  <span className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
                       : 'bg-gray-100 text-gray-500 border border-gray-200'
@@ -393,148 +406,137 @@ export function PaymentsSection({ methods = [], onReload }) {
 
       {/* Modal para Crear / Editar */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-gray-100 animate-scale-up">
-            <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-gray-900">
-                  {isEditing ? 'Editar Forma de Pago' : 'Nueva Forma de Pago'}
-                </h3>
-                <p className="text-xs text-gray-500">
-                  {isEditing ? 'Modifica los datos del método de pago' : 'Ingresa la información del nuevo método'}
-                </p>
-              </div>
+        <SettingsModal
+          onClose={() => setModalOpen(false)}
+          title={isEditing ? 'Editar Forma de Pago' : 'Nueva Forma de Pago'}
+          subtitle={isEditing ? 'Modifica los datos del método de pago' : 'Ingresa la información del nuevo método'}
+          isDirty={isFormDirty}
+          disabled={saving}
+          maxWidth="sm:max-w-md"
+          bodyClassName="p-5 sm:p-6 space-y-4"
+          footer={({ requestClose }) => (
+            <div className="flex items-center justify-end gap-3">
               <button
-                onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
+                type="button"
+                onClick={requestClose}
+                disabled={saving}
+                className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleSave}
+                disabled={saving}
+                className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium transition-all disabled:opacity-50 shadow-sm cursor-pointer"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Guardando...
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4" />
+                    {isEditing ? 'Guardar Cambios' : 'Crear Forma de Pago'}
+                  </>
+                )}
               </button>
             </div>
-
-            <form onSubmit={handleSave} className="p-6 space-y-4">
-              {/* Nombre / Label */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Nombre visible *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ej: Yappy, Tarjeta de Regalo, Vales"
-                  value={formData.label}
-                  onChange={(e) => handleLabelChange(e.target.value)}
-                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none text-sm transition-all"
-                  autoFocus
-                />
-              </div>
-
-              {/* Código */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Código identificador *
-                </label>
-                <input
-                  type="text"
-                  required
-                  disabled={isEditing}
-                  placeholder="Ej: yappy, vales, giftcard"
-                  value={formData.code}
-                  onChange={(e) => {
-                    setCodeManuallyEdited(true);
-                    setFormData(prev => ({ ...prev, code: slugify(e.target.value) }));
-                  }}
-                  className={`w-full px-3.5 py-2.5 border rounded-xl font-mono text-sm outline-none transition-all ${
-                    isEditing
-                      ? 'bg-gray-100 border-gray-200 text-gray-500 cursor-not-allowed'
-                      : 'border-gray-300 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500'
-                  }`}
-                />
-                <p className="text-[11px] text-gray-400 mt-1">
-                  {isEditing
-                    ? 'El código interno no se puede modificar para preservar el historial de pagos.'
-                    : 'Solo letras en minúsculas, números y guiones bajos (máx. 30 caracteres).'}
-                </p>
-              </div>
-
-              {/* Orden de prioridad */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Orden de aparición
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="999"
-                  value={formData.sortOrder}
-                  onChange={(e) => setFormData(prev => ({ ...prev, sortOrder: parseInt(e.target.value, 10) || 0 }))}
-                  className="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none text-sm transition-all"
-                />
-              </div>
-
-              {/* Switches / Checkboxes */}
-              <div className="pt-2 space-y-3">
-                <label className="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:bg-gray-50 cursor-pointer transition-colors">
-                  <input
-                    type="checkbox"
-                    checked={formData.appliesTip}
-                    onChange={(e) => setFormData(prev => ({ ...prev, appliesTip: e.target.checked }))}
-                    className="w-4 h-4 text-primary-600 rounded focus:ring-primary-500"
-                  />
-                  <div>
-                    <span className="text-sm font-medium text-gray-900 block">Aplica propina</span>
-                    <span className="text-xs text-gray-500 block">
-                      Permite calcular y agregar propina sugerida cuando se cobra con este método
-                    </span>
-                  </div>
-                </label>
-
-                <label className="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:bg-gray-50 cursor-pointer transition-colors">
-                  <input
-                    type="checkbox"
-                    checked={formData.isActive}
-                    onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
-                    className="w-4 h-4 text-primary-600 rounded focus:ring-primary-500"
-                  />
-                  <div>
-                    <span className="text-sm font-medium text-gray-900 block">Forma de pago activa</span>
-                    <span className="text-xs text-gray-500 block">
-                      Disponible para selección al momento de pagar cuentas en el POS
-                    </span>
-                  </div>
-                </label>
-              </div>
-
-              {/* Botones del modal */}
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-sm font-medium hover:bg-gray-50 transition-colors"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-sm font-medium transition-all disabled:opacity-50 shadow-sm"
-                >
-                  {saving ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      Guardando...
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-4 h-4" />
-                      {isEditing ? 'Guardar Cambios' : 'Crear Forma de Pago'}
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
+          )}
+        >
+          {/* Nombre / Label */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Nombre visible *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="Ej: Yappy, Tarjeta de Regalo, Vales"
+              value={formData.label}
+              onChange={(e) => handleLabelChange(e.target.value)}
+              className="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none text-sm transition-all"
+              autoFocus
+            />
           </div>
-        </div>
+
+          {/* Código */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Código identificador *
+            </label>
+            <input
+              type="text"
+              required
+              disabled={isEditing}
+              placeholder="Ej: yappy, vales, giftcard"
+              value={formData.code}
+              onChange={(e) => {
+                setCodeManuallyEdited(true);
+                setFormData(prev => ({ ...prev, code: slugify(e.target.value) }));
+              }}
+              className={`w-full px-3.5 py-2.5 border rounded-xl font-mono text-sm outline-none transition-all ${
+                isEditing
+                  ? 'bg-gray-100 border-gray-200 text-gray-500 cursor-not-allowed'
+                  : 'border-gray-300 focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500'
+              }`}
+            />
+            <p className="text-[11px] text-gray-400 mt-1">
+              {isEditing
+                ? 'El código interno no se puede modificar para preservar el historial de pagos.'
+                : 'Solo letras en minúsculas, números y guiones bajos (máx. 30 caracteres).'}
+            </p>
+          </div>
+
+          {/* Orden de prioridad */}
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Orden de aparición
+            </label>
+            <input
+              type="number"
+              min="0"
+              max="999"
+              value={formData.sortOrder}
+              onChange={(e) => setFormData(prev => ({ ...prev, sortOrder: parseInt(e.target.value, 10) || 0 }))}
+              className="w-full px-3.5 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 outline-none text-sm transition-all"
+            />
+          </div>
+
+          {/* Switches / Checkboxes */}
+          <div className="pt-2 space-y-3">
+            <label className="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:bg-gray-50 cursor-pointer transition-colors">
+              <input
+                type="checkbox"
+                checked={formData.appliesTip}
+                onChange={(e) => setFormData(prev => ({ ...prev, appliesTip: e.target.checked }))}
+                className="w-4 h-4 text-primary-600 rounded focus:ring-primary-500 shrink-0"
+              />
+              <div>
+                <span className="text-sm font-medium text-gray-900 block">Aplica propina</span>
+                <span className="text-xs text-gray-500 block">
+                  Permite calcular y agregar propina sugerida cuando se cobra con este método
+                </span>
+              </div>
+            </label>
+
+            <label className="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:bg-gray-50 cursor-pointer transition-colors">
+              <input
+                type="checkbox"
+                checked={formData.isActive}
+                onChange={(e) => setFormData(prev => ({ ...prev, isActive: e.target.checked }))}
+                className="w-4 h-4 text-primary-600 rounded focus:ring-primary-500 shrink-0"
+              />
+              <div>
+                <span className="text-sm font-medium text-gray-900 block">Forma de pago activa</span>
+                <span className="text-xs text-gray-500 block">
+                  Disponible para selección al momento de pagar cuentas en el POS
+                </span>
+              </div>
+            </label>
+          </div>
+        </SettingsModal>
       )}
 
       {/* Modal de confirmación estilizado */}

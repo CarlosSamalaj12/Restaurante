@@ -164,14 +164,14 @@ export function FelSection() {
       {/* Header del Módulo */}
       <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <div className="w-12 h-12 shrink-0 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md">
               <FileText className="w-6 h-6" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-black text-slate-900">Facturación Electrónica (FEL SAT Guatemala)</h2>
-                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${config.is_enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 ${config.is_enabled ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>
                   {config.is_enabled ? 'Módulo Activo' : 'Módulo Inactivo'}
                 </span>
               </div>
@@ -362,9 +362,9 @@ export function FelSection() {
         {/* 3. Credenciales y Conexión de API */}
         {config.provider !== 'demo' && (
           <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-xs space-y-4">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <Key className="w-5 h-5 text-blue-600" />
+                <Key className="w-5 h-5 text-blue-600 shrink-0" />
                 <h3 className="font-extrabold text-slate-900 text-sm">3. Llaves y Credenciales del Certificador</h3>
               </div>
               <span className="text-[11px] text-slate-400 font-medium">Campos protegidos y enmascarados</span>
@@ -470,8 +470,8 @@ export function FelSection() {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+          <div className="overflow-x-auto -mx-2 px-2 sm:mx-0 sm:px-0">
+            <table className="w-full min-w-[600px] text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500 uppercase tracking-wider text-[10px]">
                   <th className="py-2.5 px-3">Forma de Pago</th>

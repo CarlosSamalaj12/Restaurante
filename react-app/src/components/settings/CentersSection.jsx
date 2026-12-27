@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { m, AnimatePresence } from 'framer-motion';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
+import { SettingsModal } from './SettingsModal';
 import {
   Loader2,
   Plus,
@@ -86,8 +87,8 @@ export function CentersSection({ centers, onReload }) {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-5">
-        <div>
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-5">
+        <div className="min-w-0">
           <h2 className="text-xl font-bold text-slate-900 tracking-tight">
             {centers.length} {centers.length === 1 ? 'Centro de Venta' : 'Centros de Venta'}
           </h2>
@@ -100,9 +101,9 @@ export function CentersSection({ centers, onReload }) {
             setEditingCenter(null);
             setShowWizard(true);
           }}
-          className="group bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98]"
+          className="group w-full sm:w-auto justify-center whitespace-nowrap shrink-0 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white px-4 py-2.5 rounded-xl font-semibold text-sm flex items-center gap-2 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 transition-all duration-200 active:scale-[0.98]"
         >
-          <Plus className="w-4 h-4 transition-transform group-hover:rotate-90 duration-200" />
+          <Plus className="w-4 h-4 shrink-0 transition-transform group-hover:rotate-90 duration-200" />
           <span>Nuevo Centro de Venta</span>
         </button>
       </div>
@@ -117,41 +118,45 @@ export function CentersSection({ centers, onReload }) {
               key={center.id}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              className={`group bg-white rounded-2xl p-4 flex items-center gap-3.5 border transition-all duration-200 hover:shadow-sm ${
+              className={`group bg-white rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-3.5 border transition-all duration-200 hover:shadow-sm ${
                 isActive 
                   ? 'border-slate-200 hover:border-slate-300' 
                   : 'border-slate-200 bg-slate-50/60 opacity-80 hover:opacity-100'
               }`}
             >
-              <CenterIconBadge centerName={center.name} size="md" />
-
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2.5">
-                  <p className="font-bold text-slate-900 truncate text-[15px]">{center.name}</p>
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide border transition-colors ${
-                      isActive
-                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
-                        : 'bg-slate-100 text-slate-500 border-slate-200'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        isActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
-                      }`}
-                    />
-                    {isActive ? 'Activo' : 'Inactivo'}
-                  </span>
+              <div className="flex items-start sm:items-center gap-3.5 flex-1 min-w-0">
+                <div className="shrink-0">
+                  <CenterIconBadge centerName={center.name} size="md" />
                 </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {isActive
-                    ? 'Disponible en el sistema para comandas y turnos'
-                    : 'Oculto en operaciones (historial preservado)'}
-                </p>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className="font-bold text-slate-900 break-words text-[15px]">{center.name}</p>
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold tracking-wide border whitespace-nowrap shrink-0 transition-colors ${
+                        isActive
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                          : 'bg-slate-100 text-slate-500 border-slate-200'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          isActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                        }`}
+                      />
+                      {isActive ? 'Activo' : 'Inactivo'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {isActive
+                      ? 'Disponible en el sistema para comandas y turnos'
+                      : 'Oculto en operaciones (historial preservado)'}
+                  </p>
+                </div>
               </div>
 
               {/* Botones de Acción Modernos con Color Minimalista */}
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t border-slate-100 sm:border-t-0">
                 {/* Botón de Activar / Desactivar con color temático */}
                 <button
                   onClick={() => handleToggleActive(center)}
@@ -212,11 +217,15 @@ export function CentersSection({ centers, onReload }) {
 
       {/* Modal Inteligente de Blindaje / Confirmación de Eliminación */}
       {deleteModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+        <div
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          onClick={() => setDeleteModal(null)}
+        >
           <m.div
             initial={{ scale: 0.94, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
-            className="bg-white rounded-3xl p-6 sm:p-7 w-full max-w-md shadow-2xl border border-slate-100 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl p-6 sm:p-7 w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain shadow-2xl border border-slate-100"
           >
             {deleteModal.loading ? (
               <div className="py-10 text-center space-y-3">
@@ -394,24 +403,28 @@ export function CentersSection({ centers, onReload }) {
 function CenterWizardModal({ editingCenter, onClose, onCreated }) {
   const isEditing = Boolean(editingCenter);
   const [step, setStep] = useState(1);
-  const [form, setForm] = useState({
+  const initialForm = {
     name: editingCenter ? editingCenter.name : '',
     isActive: editingCenter ? (editingCenter.is_active !== false && editingCenter.is_active !== 0) : true,
-  });
+  };
+  const [form, setForm] = useState(initialForm);
+  const initialFormRef = useRef(initialForm);
   const [loading, setLoading] = useState(false);
   const toast = useToast();
 
   useEffect(() => {
-    if (editingCenter) {
-      setForm({
-        name: editingCenter.name || '',
-        isActive: editingCenter.is_active !== false && editingCenter.is_active !== 0,
-      });
-    } else {
-      setForm({ name: '', isActive: true });
-    }
+    const nextForm = editingCenter
+      ? {
+          name: editingCenter.name || '',
+          isActive: editingCenter.is_active !== false && editingCenter.is_active !== 0,
+        }
+      : { name: '', isActive: true };
+    initialFormRef.current = nextForm;
+    setForm(nextForm);
     setStep(1);
   }, [editingCenter]);
+
+  const isDirty = JSON.stringify(form) !== JSON.stringify(initialFormRef.current);
 
   const handleSave = async () => {
     if (!form.name.trim()) {
@@ -441,55 +454,99 @@ function CenterWizardModal({ editingCenter, onClose, onCreated }) {
     }
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <m.div
-        initial={{ y: '100%' }}
-        animate={{ y: 0 }}
-        exit={{ y: '100%' }}
-        transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-        className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-3xl max-h-[90vh] overflow-hidden flex flex-col shadow-2xl"
+  const stepIndicator = (
+    <div className="flex items-center gap-2 mt-3">
+      <button
+        type="button"
+        onClick={() => step > 1 && setStep(1)}
+        className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
+          step >= 1 ? 'bg-primary-600 text-white' : 'bg-gray-200 text-gray-500'
+        } ${step > 1 ? 'cursor-pointer hover:bg-primary-700' : ''}`}
       >
-        <div className="flex justify-center pt-3 pb-2 sm:hidden">
-          <div className="w-10 h-1 bg-gray-300 rounded-full" />
-        </div>
+        {step > 1 ? <Check className="w-4 h-4" /> : '1'}
+      </button>
+      <span className="text-xs font-medium text-gray-600">Datos</span>
+      <div className={`flex-1 h-0.5 ${step >= 2 ? 'bg-primary-600' : 'bg-gray-200'}`} />
+      <div
+        className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
+          step >= 2 ? 'bg-primary-600 text-white' : 'bg-gray-200 text-gray-500'
+        }`}
+      >
+        {step > 2 ? <Check className="w-4 h-4" /> : '2'}
+      </div>
+      <span className="text-xs font-medium text-gray-600">Confirmación</span>
+    </div>
+  );
 
-        {/* Encabezado y Step Indicator */}
-        <div className="px-6 pt-4 pb-3 border-b border-gray-100">
-          <div className="flex items-center justify-between">
-            <h3 className="font-bold text-gray-900 text-lg">
-              {isEditing ? 'Editar Centro de Venta' : 'Nuevo Centro de Venta'}
-            </h3>
-            {isEditing && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200">
-                ID #{editingCenter.id}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 mt-3">
-            <div
-              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
-                step >= 1 ? 'bg-primary-600 text-white' : 'bg-gray-200 text-gray-500'
-              }`}
+  return (
+    <SettingsModal
+      onClose={onClose}
+      title={isEditing ? 'Editar Centro de Venta' : 'Nuevo Centro de Venta'}
+      badge={
+        isEditing ? (
+          <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200">
+            ID #{editingCenter.id}
+          </span>
+        ) : null
+      }
+      headerExtra={stepIndicator}
+      isDirty={isDirty}
+      disabled={loading}
+      maxWidth="sm:max-w-md"
+      bodyClassName="p-5 sm:p-6 space-y-4"
+      footer={({ requestClose }) => (
+        <div className="flex gap-3">
+          {step > 1 ? (
+            <button
+              type="button"
+              onClick={() => setStep(step - 1)}
+              className="flex-1 py-3 bg-white border border-gray-200 text-gray-700 font-semibold rounded-xl hover:bg-gray-50 transition-colors cursor-pointer"
             >
-              {step > 1 ? <Check className="w-4 h-4" /> : '1'}
-            </div>
-            <span className="text-xs font-medium text-gray-600">Datos</span>
-            <div className={`flex-1 h-0.5 ${step >= 2 ? 'bg-primary-600' : 'bg-gray-200'}`} />
-            <div
-              className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
-                step >= 2 ? 'bg-primary-600 text-white' : 'bg-gray-200 text-gray-500'
-              }`}
+              Atrás
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={requestClose}
+              className="flex-1 py-3 bg-white border border-gray-200 text-gray-700 font-semibold rounded-xl hover:bg-gray-50 transition-colors cursor-pointer"
             >
-              {step > 2 ? <Check className="w-4 h-4" /> : '2'}
-            </div>
-            <span className="text-xs font-medium text-gray-600">Confirmación</span>
-          </div>
-        </div>
+              Cancelar
+            </button>
+          )}
 
-        {/* Contenido por Pasos */}
-        <div className="p-6 overflow-y-auto space-y-4">
+          {step < 2 ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (!form.name.trim()) {
+                  toast.error('Ingresa el nombre del centro');
+                  return;
+                }
+                setStep(step + 1);
+              }}
+              className="flex-1 py-3 bg-primary-600 hover:bg-primary-700 text-white font-semibold rounded-xl transition-colors shadow-sm cursor-pointer"
+            >
+              Siguiente
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={loading}
+              className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
+            >
+              {loading ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : isEditing ? (
+                'Guardar Cambios'
+              ) : (
+                'Crear Centro'
+              )}
+            </button>
+          )}
+        </div>
+      )}
+    >
           {step === 1 && (
             <div className="space-y-4">
               <div>
@@ -586,57 +643,7 @@ function CenterWizardModal({ editingCenter, onClose, onCreated }) {
               </div>
             </div>
           )}
-        </div>
-
-        {/* Footer con Acciones */}
-        <div className="p-5 border-t border-gray-100 flex gap-3 bg-gray-50/50">
-          {step > 1 ? (
-            <button
-              onClick={() => setStep(step - 1)}
-              className="flex-1 py-3 bg-white border border-gray-200 text-gray-700 font-semibold rounded-xl hover:bg-gray-50 transition-colors"
-            >
-              Atrás
-            </button>
-          ) : (
-            <button
-              onClick={onClose}
-              className="flex-1 py-3 bg-white border border-gray-200 text-gray-700 font-semibold rounded-xl hover:bg-gray-50 transition-colors"
-            >
-              Cancelar
-            </button>
-          )}
-
-          {step < 2 ? (
-            <button
-              onClick={() => {
-                if (!form.name.trim()) {
-                  toast.error('Ingresa el nombre del centro');
-                  return;
-                }
-                setStep(step + 1);
-              }}
-              className="flex-1 py-3 bg-primary-600 hover:bg-primary-700 text-white font-semibold rounded-xl transition-colors shadow-sm"
-            >
-              Siguiente
-            </button>
-          ) : (
-            <button
-              onClick={handleSave}
-              disabled={loading}
-              className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl disabled:opacity-50 flex items-center justify-center gap-2 shadow-sm transition-colors"
-            >
-              {loading ? (
-                <Loader2 className="w-5 h-5 animate-spin" />
-              ) : isEditing ? (
-                'Guardar Cambios'
-              ) : (
-                'Crear Centro'
-              )}
-            </button>
-          )}
-        </div>
-      </m.div>
-    </div>
+    </SettingsModal>
   );
 }
 
