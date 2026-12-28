@@ -494,8 +494,218 @@ function getPublicBaseUrl(req) {
   return `${proto}://${host}`;
 }
 
+function psEncoded(script) {
+  const compact = String(script)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+  return Buffer.from(compact, "utf16le").toString("base64");
+}
+
 function buildWindowsLauncherBat(restaurantName) {
   const safeTitle = String(restaurantName || "SamaPos").replace(/[&|<>^%"()]/g, "");
+
+  const psElevate = psEncoded(`
+Start-Process -FilePath $env:SELF_PATH -Verb RunAs
+`);
+
+  const psMenuStatus = psEncoded(`
+$task = Get-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue
+$p = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*' }
+$stPath = Join-Path $env:INSTALL_DIR 'status.json'
+if (-not (Test-Path $stPath)) { $stPath = Join-Path $env:SRC_DIR 'status.json' }
+if ($p) {
+  if (Test-Path $stPath) {
+    try {
+      $st = Get-Content $stPath -Raw | ConvertFrom-Json
+      if ($st.connected) {
+        Write-Host '  Estado puente:       [CONECTADO AL VPS] - Corriendo en segundo plano' -ForegroundColor Green
+      } else {
+        Write-Host ('  Estado puente:       [REINTENTANDO] ' + $st.lastError) -ForegroundColor Yellow
+      }
+    } catch {
+      Write-Host '  Estado puente:       [CORRIENDO...]' -ForegroundColor Yellow
+    }
+  } else {
+    Write-Host '  Estado puente:       [CORRIENDO...]' -ForegroundColor Yellow
+  }
+} else {
+  Write-Host '  Estado puente:       [DETENIDO]' -ForegroundColor Red
+}
+if ($task) {
+  Write-Host '  Auto-inicio Windows: [ACTIVO - Permanente al encender la PC]' -ForegroundColor Cyan
+} else {
+  Write-Host '  Auto-inicio Windows: [NO INSTALADO]' -ForegroundColor DarkGray
+}
+`);
+
+  const psLivePreview = psEncoded(`
+$src = $env:SRC_DIR.TrimEnd('\\')
+Stop-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process | Where-Object {
+  $_.ProcessId -ne $PID -and $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*'
+} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 400
+
+$nodeExe = (Get-Command node).Source
+$agentJs = Join-Path $src 'agent.js'
+$logFile = Join-Path $src 'agent.log'
+if (Test-Path $logFile) { Remove-Item $logFile -Force -ErrorAction SilentlyContinue }
+
+$proc = Start-Process -FilePath $nodeExe -ArgumentList ('"' + $agentJs + '" --log') -WorkingDirectory $src -WindowStyle Hidden -PassThru
+
+Write-Host ''
+Write-Host '--------------------------------------------------------' -ForegroundColor Cyan
+Write-Host '  Cuando veas [CONECTADO] y hayas probado una impresion:' -ForegroundColor Cyan
+Write-Host '    [ENTER] = OCULTAR y dejar permanente en Windows' -ForegroundColor Green
+Write-Host '    [ESC]   = Cancelar y volver al menu' -ForegroundColor Yellow
+Write-Host '--------------------------------------------------------' -ForegroundColor Cyan
+Write-Host ''
+
+$seen = 0
+$decision = 0
+while (-not $proc.HasExited) {
+  if (Test-Path $logFile) {
+    $lines = @(Get-Content $logFile -ErrorAction SilentlyContinue)
+    if ($lines.Count -gt $seen) {
+      for ($i = $seen; $i -lt $lines.Count; $i++) {
+        $ln = $lines[$i]
+        if ($ln -match '\\[CONECTADO\\]|\\[OK\\]') { Write-Host $ln -ForegroundColor Green }
+        elseif ($ln -match '\\[IMPRIMIENDO\\]') { Write-Host $ln -ForegroundColor Cyan }
+        elseif ($ln -match '\\[ERROR\\]') { Write-Host $ln -ForegroundColor Red }
+        else { Write-Host $ln }
+      }
+      $seen = $lines.Count
+    }
+  }
+  if ([Console]::KeyAvailable) {
+    $k = [Console]::ReadKey($true)
+    if ($k.Key -eq 'Enter') { $decision = 0; break }
+    if ($k.Key -eq 'Escape') { $decision = 2; break }
+  }
+  Start-Sleep -Milliseconds 150
+}
+try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}
+exit $decision
+`);
+
+  const psInstallSetup = psEncoded(`
+$ErrorActionPreference = 'Stop'
+$src = $env:SRC_DIR.TrimEnd('\\')
+$dst = $env:INSTALL_DIR
+$taskName = $env:TASK_NAME
+
+Write-Host '[1/4] Preparando carpeta protegida del sistema...' -ForegroundColor Gray
+Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process | Where-Object {
+  $_.ProcessId -ne $PID -and $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*'
+} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+$oldLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'SamaPos-Impresora.lnk'
+if (Test-Path $oldLnk) { Remove-Item $oldLnk -Force -ErrorAction SilentlyContinue }
+
+New-Item -ItemType Directory -Path $dst -Force | Out-Null
+if ($src -ne $dst) {
+  Copy-Item (Join-Path $src 'agent.js') (Join-Path $dst 'agent.js') -Force
+  Copy-Item (Join-Path $src 'config.json') (Join-Path $dst 'config.json') -Force
+  Copy-Item $env:SELF_PATH (Join-Path $dst 'Administrar.bat') -Force
+}
+
+$stFile = Join-Path $dst 'status.json'
+if (Test-Path $stFile) { Remove-Item $stFile -Force -ErrorAction SilentlyContinue }
+
+Write-Host '[2/4] Registrando auto-inicio permanente en Windows...' -ForegroundColor Gray
+$nodeExe = (Get-Command node).Source
+$agentDst = Join-Path $dst 'agent.js'
+$action = New-ScheduledTaskAction -Execute $nodeExe -Argument ('"' + $agentDst + '" --log') -WorkingDirectory $dst
+$trigger = New-ScheduledTaskTrigger -AtStartup
+$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Puente de impresion local SamaPos (VPS a LAN)' -Force | Out-Null
+
+Write-Host '[3/4] Iniciando puente oculto en segundo plano...' -ForegroundColor Gray
+Start-ScheduledTask -TaskName $taskName
+`);
+
+  const psInstallVerify = psEncoded(`
+$dst = $env:INSTALL_DIR
+$stFile = Join-Path $dst 'status.json'
+
+Write-Host '[4/4] Verificando conexion real desde segundo plano...' -ForegroundColor Gray
+$ok = $false
+$st = $null
+for ($w = 0; $w -lt 16; $w++) {
+  Start-Sleep -Milliseconds 500
+  if (Test-Path $stFile) {
+    try {
+      $st = Get-Content $stFile -Raw | ConvertFrom-Json
+      if ($st.connected) { $ok = $true; break }
+    } catch {}
+  }
+}
+
+Write-Host ''
+if ($ok) {
+  Write-Host '========================================================' -ForegroundColor Green
+  Write-Host '  [OK] INSTALADO Y CONECTADO EN SEGUNDO PLANO!' -ForegroundColor Green
+  Write-Host ('  Restaurante:       ' + $st.restaurantName) -ForegroundColor Green
+  Write-Host ('  VPS:               ' + $st.serverUrl) -ForegroundColor Green
+  Write-Host ('  Carpeta protegida: ' + $dst) -ForegroundColor Green
+  Write-Host '  Auto-inicio:       ACTIVO al encender Windows' -ForegroundColor Green
+  Write-Host '  Ventana visible:   NINGUNA (100% invisible)' -ForegroundColor Green
+  Write-Host '========================================================' -ForegroundColor Green
+  Write-Host ''
+  Write-Host '  Ya puedes cerrar esta ventana y BORRAR el ZIP de Descargas.' -ForegroundColor Cyan
+  Write-Host ('  Para administrarlo despues abre: ' + (Join-Path $dst 'Administrar.bat')) -ForegroundColor Gray
+} else {
+  Write-Host '[!] Se instalo el servicio pero aun no confirmo conexion.' -ForegroundColor Yellow
+  $lg = Join-Path $dst 'agent.log'
+  if (Test-Path $lg) {
+    Write-Host '--- Ultimas lineas de agent.log ---' -ForegroundColor Yellow
+    Get-Content $lg -Tail 12
+  }
+}
+`);
+
+  const psRestart = psEncoded(`
+Stop-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process | Where-Object {
+  $_.ProcessId -ne $PID -and $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*'
+} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+$stFile = Join-Path $env:INSTALL_DIR 'status.json'
+if (Test-Path $stFile) { Remove-Item $stFile -Force -ErrorAction SilentlyContinue }
+Start-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue
+$ok = $false
+for ($w = 0; $w -lt 12; $w++) {
+  Start-Sleep -Milliseconds 500
+  if (Test-Path $stFile) {
+    try {
+      $st = Get-Content $stFile -Raw | ConvertFrom-Json
+      if ($st.connected) { $ok = $true; break }
+    } catch {}
+  }
+}
+if ($ok) {
+  Write-Host '[OK] Puente reiniciado y CONECTADO AL VPS!' -ForegroundColor Green
+} else {
+  Write-Host '[!] No se detecto tarea instalada o aun esta conectando. Usa la opcion 1.' -ForegroundColor Yellow
+}
+`);
+
+  const psUninstall = psEncoded(`
+Stop-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue
+Unregister-ScheduledTask -TaskName $env:TASK_NAME -Confirm:$false -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process | Where-Object {
+  $_.ProcessId -ne $PID -and $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*'
+} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+$oldLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'SamaPos-Impresora.lnk'
+if (Test-Path $oldLnk) { Remove-Item $oldLnk -Force -ErrorAction SilentlyContinue }
+$stFile = Join-Path $env:INSTALL_DIR 'status.json'
+if (Test-Path $stFile) { Remove-Item $stFile -Force -ErrorAction SilentlyContinue }
+Write-Host '[OK] Puente detenido y auto-inicio desactivado.' -ForegroundColor Green
+`);
+
   return [
     "@echo off",
     "chcp 65001 >nul",
@@ -517,7 +727,7 @@ function buildWindowsLauncherBat(restaurantName) {
     "",
     ":elevate",
     "echo Solicitando permiso de Administrador para configurar inicio permanente en Windows...",
-    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Start-Process -FilePath $env:SELF_PATH -Verb RunAs\"",
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${psElevate}`,
     "exit /b 0",
     "",
     ":no_node",
@@ -545,7 +755,7 @@ function buildWindowsLauncherBat(restaurantName) {
     `echo   SAMAPOS - PUENTE DE IMPRESION - ${safeTitle}`,
     "echo ========================================================",
     "echo.",
-    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$task = Get-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue; $p = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*' }; $stPath = Join-Path $env:INSTALL_DIR 'status.json'; if (-not (Test-Path $stPath)) { $stPath = Join-Path $env:SRC_DIR 'status.json' }; if ($p) { if (Test-Path $stPath) { $st = Get-Content $stPath -Raw | ConvertFrom-Json; if ($st.connected) { Write-Host '  Estado puente: [CONECTADO AL VPS] - Corriendo en segundo plano' -ForegroundColor Green } else { Write-Host ('  Estado puente: [REINTENTANDO] ' + $st.lastError) -ForegroundColor Yellow } } else { Write-Host '  Estado puente: [CORRIENDO...]' -ForegroundColor Yellow } } else { Write-Host '  Estado puente: [DETENIDO]' -ForegroundColor Red }; if ($task) { Write-Host '  Auto-inicio Windows: [ACTIVO - Permanente al encender la PC]' -ForegroundColor Cyan } else { Write-Host '  Auto-inicio Windows: [NO INSTALADO]' -ForegroundColor DarkGray }\"",
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${psMenuStatus}`,
     "echo.",
     "echo   [1] Ver conexion en vivo y dejar permanente oculto - Recomendado",
     "echo   [2] Probar conexion rapida con el VPS",
@@ -570,7 +780,12 @@ function buildWindowsLauncherBat(restaurantName) {
     "echo   PRUEBA DE CONEXION CON EL VPS",
     "echo ========================================================",
     "echo.",
-    "if exist \"%SRC_DIR%agent.js\" (node \"%SRC_DIR%agent.js\" --check) else (node \"%INSTALL_DIR%\\agent.js\" --check)",
+    "if exist \"%SRC_DIR%agent.js\" goto check_src",
+    "node \"%INSTALL_DIR%\\agent.js\" --check",
+    "goto check_done",
+    ":check_src",
+    "node \"%SRC_DIR%agent.js\" --check",
+    ":check_done",
     "echo.",
     "pause",
     "goto menu",
@@ -608,7 +823,7 @@ function buildWindowsLauncherBat(restaurantName) {
     "if errorlevel 1 goto check_failed",
     "echo.",
     "echo Iniciando conexion en vivo...",
-    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$src = $env:SRC_DIR.TrimEnd('\\'); Stop-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Milliseconds 400; $nodeExe = (Get-Command node).Source; $agentJs = Join-Path $src 'agent.js'; $logFile = Join-Path $src 'agent.log'; if (Test-Path $logFile) { Remove-Item $logFile -Force -ErrorAction SilentlyContinue }; $proc = Start-Process -FilePath $nodeExe -ArgumentList ('\"' + $agentJs + '\" --log') -WorkingDirectory $src -WindowStyle Hidden -PassThru; Write-Host ''; Write-Host '--------------------------------------------------------' -ForegroundColor Cyan; Write-Host '  Cuando veas [CONECTADO] y hayas probado una impresion:' -ForegroundColor Cyan; Write-Host '    [ENTER] = OCULTAR y dejar permanente en Windows' -ForegroundColor Green; Write-Host '    [ESC]   = Cancelar y volver al menu' -ForegroundColor Yellow; Write-Host '--------------------------------------------------------' -ForegroundColor Cyan; Write-Host ''; $seen = 0; $decision = 0; while (-not $proc.HasExited) { if (Test-Path $logFile) { $lines = @(Get-Content $logFile -ErrorAction SilentlyContinue); if ($lines.Count -gt $seen) { for ($i = $seen; $i -lt $lines.Count; $i++) { $ln = $lines[$i]; if ($ln -match '\\[CONECTADO\\]|\\[OK\\]') { Write-Host $ln -ForegroundColor Green } elseif ($ln -match '\\[IMPRIMIENDO\\]') { Write-Host $ln -ForegroundColor Cyan } elseif ($ln -match '\\[ERROR\\]') { Write-Host $ln -ForegroundColor Red } else { Write-Host $ln } }; $seen = $lines.Count } }; if ([Console]::KeyAvailable) { $k = [Console]::ReadKey($true); if ($k.Key -eq 'Enter') { $decision = 0; break }; if ($k.Key -eq 'Escape') { $decision = 2; break } }; Start-Sleep -Milliseconds 150 }; try { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } catch {}; exit $decision\"",
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${psLivePreview}`,
     "if \"%ERRORLEVEL%\"==\"2\" goto menu",
     "",
     ":finish_permanent",
@@ -617,7 +832,18 @@ function buildWindowsLauncherBat(restaurantName) {
     "echo   PASO 2 DE 2 - INSTALANDO EN SEGUNDO PLANO PERMANENTE",
     "echo ========================================================",
     "echo.",
-    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"$src = $env:SRC_DIR.TrimEnd('\\'); $dst = $env:INSTALL_DIR; $taskName = $env:TASK_NAME; Write-Host '[1/4] Preparando carpeta protegida del sistema...' -ForegroundColor Gray; Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $oldLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'SamaPos-Impresora.lnk'; if (Test-Path $oldLnk) { Remove-Item $oldLnk -Force -ErrorAction SilentlyContinue }; New-Item -ItemType Directory -Path $dst -Force | Out-Null; if ($src -ne $dst) { Copy-Item (Join-Path $src 'agent.js') (Join-Path $dst 'agent.js') -Force; Copy-Item (Join-Path $src 'config.json') (Join-Path $dst 'config.json') -Force; Copy-Item $env:SELF_PATH (Join-Path $dst 'Administrar.bat') -Force }; $stFile = Join-Path $dst 'status.json'; if (Test-Path $stFile) { Remove-Item $stFile -Force -ErrorAction SilentlyContinue }; Write-Host '[2/4] Registrando auto-inicio permanente en Windows...' -ForegroundColor Gray; $nodeExe = (Get-Command node).Source; $agentDst = Join-Path $dst 'agent.js'; $action = New-ScheduledTaskAction -Execute $nodeExe -Argument ('\"' + $agentDst + '\" --log') -WorkingDirectory $dst; $trigger = New-ScheduledTaskTrigger -AtStartup; $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest; $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew; Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Puente de impresion local SamaPos (VPS a LAN)' -Force | Out-Null; Write-Host '[3/4] Iniciando puente oculto en segundo plano...' -ForegroundColor Gray; Start-ScheduledTask -TaskName $taskName; Write-Host '[4/4] Verificando conexion real desde segundo plano...' -ForegroundColor Gray; $ok = $false; $st = $null; for ($w = 0; $w -lt 16; $w++) { Start-Sleep -Milliseconds 500; if (Test-Path $stFile) { try { $st = Get-Content $stFile -Raw | ConvertFrom-Json; if ($st.connected) { $ok = $true; break } } catch {} } }; Write-Host ''; if ($ok) { Write-Host '========================================================' -ForegroundColor Green; Write-Host '  [OK] INSTALADO Y CONECTADO EN SEGUNDO PLANO!' -ForegroundColor Green; Write-Host ('  Restaurante:       ' + $st.restaurantName) -ForegroundColor Green; Write-Host ('  VPS:               ' + $st.serverUrl) -ForegroundColor Green; Write-Host ('  Carpeta protegida: ' + $dst) -ForegroundColor Green; Write-Host '  Auto-inicio:       ACTIVO al encender Windows' -ForegroundColor Green; Write-Host '  Ventana visible:   NINGUNA - 100% invisible' -ForegroundColor Green; Write-Host '========================================================' -ForegroundColor Green; Write-Host ''; Write-Host '  Ya puedes cerrar esta ventana y BORRAR el ZIP de Descargas.' -ForegroundColor Cyan; Write-Host ('  Para administrarlo o detenerlo despues abre: ' + (Join-Path $dst 'Administrar.bat')) -ForegroundColor Gray } else { Write-Host '[!] Se instalo el servicio pero aun no confirmo conexion.' -ForegroundColor Yellow; $lg = Join-Path $dst 'agent.log'; if (Test-Path $lg) { Write-Host '--- Ultimas lineas de agent.log ---' -ForegroundColor Yellow; Get-Content $lg -Tail 12 } }\"",
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${psInstallSetup}`,
+    "if errorlevel 1 goto install_failed",
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${psInstallVerify}`,
+    "echo.",
+    "pause",
+    "goto menu",
+    "",
+    ":install_failed",
+    "color 0C",
+    "echo.",
+    "echo [!] No se pudo completar la instalacion permanente.",
+    "echo     Asegurate de aceptar el permiso de Administrador.",
     "echo.",
     "pause",
     "goto menu",
@@ -634,7 +860,7 @@ function buildWindowsLauncherBat(restaurantName) {
     ":restart_task",
     "cls",
     "echo Reiniciando puente de impresion en segundo plano...",
-    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Stop-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $stFile = Join-Path $env:INSTALL_DIR 'status.json'; if (Test-Path $stFile) { Remove-Item $stFile -Force -ErrorAction SilentlyContinue }; Start-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue; $ok = $false; for ($w = 0; $w -lt 12; $w++) { Start-Sleep -Milliseconds 500; if (Test-Path $stFile) { try { $st = Get-Content $stFile -Raw | ConvertFrom-Json; if ($st.connected) { $ok = $true; break } } catch {} } }; if ($ok) { Write-Host '[OK] Puente reiniciado y CONECTADO AL VPS!' -ForegroundColor Green } else { Write-Host '[!] No se detecto tarea instalada o aun esta conectando. Usa la opcion 1.' -ForegroundColor Yellow }\"",
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${psRestart}`,
     "echo.",
     "pause",
     "goto menu",
@@ -642,7 +868,7 @@ function buildWindowsLauncherBat(restaurantName) {
     ":uninstall_all",
     "cls",
     "echo Deteniendo puente y desinstalando auto-inicio permanente...",
-    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Stop-ScheduledTask -TaskName $env:TASK_NAME -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $env:TASK_NAME -Confirm:$false -ErrorAction SilentlyContinue; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -eq 'node.exe' -and $_.CommandLine -like '*agent.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $oldLnk = Join-Path ([Environment]::GetFolderPath('Startup')) 'SamaPos-Impresora.lnk'; if (Test-Path $oldLnk) { Remove-Item $oldLnk -Force -ErrorAction SilentlyContinue }; $stFile = Join-Path $env:INSTALL_DIR 'status.json'; if (Test-Path $stFile) { Remove-Item $stFile -Force -ErrorAction SilentlyContinue }; Write-Host '[OK] Puente detenido y auto-inicio desactivado.' -ForegroundColor Green\"",
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${psUninstall}`,
     "echo.",
     "pause",
     "goto menu",
