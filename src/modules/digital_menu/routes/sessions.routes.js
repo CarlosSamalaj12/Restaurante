@@ -3,7 +3,7 @@
 
 const express = require("express");
 const digitalMenuController = require("../digital_menu.controller");
-const { validateTableToken } = require("../middleware/validateTableToken");
+const { validateTableToken, ensureDigitalMenuEnabled } = require("../middleware/validateTableToken");
 
 const router = express.Router();
 
@@ -11,6 +11,6 @@ const router = express.Router();
 router.post("/session/bind", validateTableToken, digitalMenuController.bindDeviceSession);
 
 // GET /public/session/:sessionToken/status - Consulta si la cuenta de la mesa sigue abierta
-router.get("/session/:sessionToken/status", digitalMenuController.checkSessionStatus);
+router.get("/session/:sessionToken/status", ensureDigitalMenuEnabled, digitalMenuController.checkSessionStatus);
 
 module.exports = router;

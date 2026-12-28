@@ -381,6 +381,13 @@ function buildKitchenTicket(ticket, center, account, copyInfo = null) {
       .size(1, 1)
       .text(centerName);
 
+    if (center?.isFallback) {
+      printer
+        .size(0, 0)
+        .text("*** SIN IMPRESORA ASIGNADA - RESPALDO ***")
+        .size(1, 1);
+    }
+
     // Si se imprimen múltiples copias, distinguir claramente cada una
     if (copyInfo && copyInfo.totalCopies > 1) {
       const copyLabel = copyInfo.copyNumber === 1
@@ -408,8 +415,14 @@ function buildKitchenTicket(ticket, center, account, copyInfo = null) {
     }
     if (account?.order_source === "qr_guest" || account?.waiter_id === 9999) {
       printer.style("b").size(1, 1).text("ORIGEN: CLIENTE QR (SIN MESERO)").style("normal");
+      if (account?.guest_alias && String(account.guest_alias).trim().toLowerCase() !== "comensal") {
+        printer.style("b").size(1, 1).text(`CLIENTE: ${String(account.guest_alias).trim()}`).style("normal");
+      }
     } else if (account?.order_source === "kiosk") {
       printer.style("b").size(1, 1).text("ORIGEN: KIOSCO AUTOSERVICIO").style("normal");
+      if (account?.guest_alias && String(account.guest_alias).trim().toLowerCase() !== "cliente kiosco") {
+        printer.style("b").size(1, 1).text(`CLIENTE: ${String(account.guest_alias).trim()}`).style("normal");
+      }
     } else if (account?.waiter_name) {
       printer.size(1, 1).text(`MESERO: ${account.waiter_name}`);
     }

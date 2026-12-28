@@ -9,6 +9,9 @@ export function MenuHeader({
   menu,
   tableInfo,
   onCallWaiter,
+  waiterCooldown = 0,
+  callingWaiter = false,
+  isCatalogMode = false,
   cartItemCount = 0,
   cartTotal = 0,
   onOpenCart,
@@ -22,7 +25,7 @@ export function MenuHeader({
         <div className="flex items-center gap-2 text-amber-400 font-extrabold tracking-wider">
           <span className="w-2 h-2 rounded-full bg-amber-400 menu-badge-pulse" />
           <span>
-            {tableInfo?.tableCode
+            {!isCatalogMode && tableInfo?.tableCode
               ? t(lang, 'activeTableOrder', { code: tableInfo.tableCode })
               : t(lang, 'activeDigitalMenu')}
           </span>
@@ -85,37 +88,57 @@ export function MenuHeader({
               {getLocalizedName(menu, lang) || (lang === 'en' ? 'Main Menu' : 'Menú Principal')}
             </h1>
             <p className="text-[11px] text-slate-400 font-medium">
-              {lang === 'en' ? 'Interactive Digital Menu' : 'Carta Digital Interactiva'}
+              {isCatalogMode
+                ? (lang === 'en' ? 'Digital Catalog (Read-only)' : 'Catálogo Digital (Solo lectura)')
+                : (lang === 'en' ? 'Interactive Digital Menu' : 'Carta Digital Interactiva')}
             </p>
           </div>
         </div>
 
-        {/* Botones de Cabecera: Llamar Mesero y Carrito */}
-        <div className="flex items-center gap-2 shrink-0">
-          {tableInfo && (
-            <button
-              onClick={onCallWaiter}
-              className="p-2 sm:px-3 sm:py-2 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 hover:bg-amber-500/20 active:scale-95 transition flex items-center gap-1.5 text-xs font-bold cursor-pointer"
-              title={t(lang, 'callWaiter')}
-            >
-              <BellRing className="w-4 h-4" />
-              <span className="hidden sm:inline">{lang === 'en' ? 'Waiter' : 'Mesero'}</span>
-            </button>
-          )}
+        {/* Botones de Cabecera: Llamar Mesero y Carrito (ocultos en modo Catálogo) */}
+        {!isCatalogMode && (
+          <div className="flex items-center gap-2 shrink-0">
+            {tableInfo && (
+              <button
+                type="button"
+                onClick={onCallWaiter}
+                disabled={callingWaiter || waiterCooldown > 0}
+                className={`p-2 sm:px-3 sm:py-2 rounded-2xl border transition flex items-center gap-1.5 text-xs font-bold ${
+                  callingWaiter || waiterCooldown > 0
+                    ? 'bg-slate-800/80 border-slate-700 text-slate-400 cursor-not-allowed'
+                    : 'bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/20 active:scale-95 cursor-pointer'
+                }`}
+                title={t(lang, 'callWaiter')}
+              >
+                <BellRing className={`w-4 h-4 ${callingWaiter ? 'animate-bounce' : ''}`} />
+                <span className="hidden sm:inline">
+                  {waiterCooldown > 0
+                    ? `${waiterCooldown}s`
+                    : callingWaiter
+                      ? (lang === 'en' ? 'Calling...' : 'Llamando...')
+                      : (lang === 'en' ? 'Waiter' : 'Mesero')}
+                </span>
+                {waiterCooldown > 0 && (
+                  <span className="sm:hidden text-[10px] font-mono">{waiterCooldown}s</span>
+                )}
+              </button>
+            )}
 
-          {cartItemCount > 0 && (
-            <button
-              onClick={onOpenCart}
-              className="px-3.5 py-2 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs font-bold shadow-lg shadow-blue-600/30 flex items-center gap-2 transition cursor-pointer"
-              title={t(lang, 'viewCart')}
-            >
-              <ShoppingBag className="w-4 h-4" />
-              <span>{cartItemCount}</span>
-              <span className="opacity-70">•</span>
-              <span>Q{cartTotal.toFixed(2)}</span>
-            </button>
-          )}
-        </div>
+            {cartItemCount > 0 && (
+              <button
+                type="button"
+                onClick={onOpenCart}
+                className="px-3.5 py-2 rounded-2xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs font-bold shadow-lg shadow-blue-600/30 flex items-center gap-2 transition cursor-pointer"
+                title={t(lang, 'viewCart')}
+              >
+                <ShoppingBag className="w-4 h-4" />
+                <span>{cartItemCount}</span>
+                <span className="opacity-70">•</span>
+                <span>Q{cartTotal.toFixed(2)}</span>
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       {/* 3. Portada Panorámica / Banner del Restaurante */}

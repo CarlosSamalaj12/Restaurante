@@ -4,7 +4,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import api from '../api';
 
-export function useDigitalMenuSession(slug, tableToken) {
+export function useDigitalMenuSession(slug, tableToken, onSessionInvalidated = null) {
   // Huella persistente del dispositivo móvil del comensal
   const getDeviceFingerprint = useCallback(() => {
     let fp = localStorage.getItem('sama_diner_device_fp');
@@ -26,10 +26,16 @@ export function useDigitalMenuSession(slug, tableToken) {
 
   const [accountClosedNotice, setAccountClosedNotice] = useState(false);
   const wasActiveRef = useRef(false);
+  const onInvalidatedRef = useRef(onSessionInvalidated);
+
+  useEffect(() => {
+    onInvalidatedRef.current = onSessionInvalidated;
+  }, [onSessionInvalidated]);
 
   const clearSession = useCallback(() => {
     localStorage.removeItem(`sama_diner_session_${slug}`);
     setSessionData(null);
+    wasActiveRef.current = false;
   }, [slug]);
 
   // Vincular sesión de dispositivo (nueva cuenta o unirse a existente)
@@ -46,37 +52,54 @@ export function useDigitalMenuSession(slug, tableToken) {
         },
         tableToken
       );
-      setSessionData(res);
-      localStorage.setItem(`sama_diner_session_${slug}`, JSON.stringify(res));
-      return res;
+      const enriched = {
+        ...res,
+        tableId: Number(res.tableId || tableId),
+        tableToken: tableToken || '',
+      };
+      setSessionData(enriched);
+      wasActiveRef.current = true;
+      localStorage.setItem(`sama_diner_session_${slug}`, JSON.stringify(enriched));
+      return enriched;
     } catch (err) {
       console.warn('Error vinculando sesión de comensal:', err.message);
       throw err;
     }
   }, [slug, tableToken, getDeviceFingerprint]);
 
-  // Monitorear periódicamente si la cuenta de la mesa fue pagada y cerrada en el POS
+  // Monitorear inmediatamente al montar y luego cada 20s si la cuenta fue pagada/cerrada en el POS
   useEffect(() => {
     if (!sessionData?.sessionToken) return;
-    const interval = setInterval(async () => {
+    let cancelled = false;
+
+    const verifyNow = async () => {
       try {
         const status = await api.digitalMenu.checkSessionStatus(sessionData.sessionToken);
+        if (cancelled) return;
         const isActive = Boolean(status?.active ?? status?.valid);
         if (isActive) {
           wasActiveRef.current = true;
-        } else if (wasActiveRef.current) {
-          // Si la cuenta estaba abierta en esta sesión y ahora fue cerrada en el POS
-          setAccountClosedNotice(true);
-          clearSession();
-          wasActiveRef.current = false;
         } else {
+          const hadActive = wasActiveRef.current;
           clearSession();
+          if (hadActive) {
+            setAccountClosedNotice(true);
+          }
+          if (typeof onInvalidatedRef.current === 'function') {
+            onInvalidatedRef.current({ wasActive: hadActive });
+          }
         }
       } catch (e) {
         // Tolerancia a fallos momentáneos de red
       }
-    }, 20000);
-    return () => clearInterval(interval);
+    };
+
+    verifyNow();
+    const interval = setInterval(verifyNow, 20000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [sessionData?.sessionToken, clearSession]);
 
   return {

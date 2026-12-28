@@ -3,7 +3,7 @@
 
 const express = require("express");
 const digitalMenuController = require("../digital_menu.controller");
-const { validateTableToken } = require("../middleware/validateTableToken");
+const { validateTableToken, ensureDigitalMenuEnabled } = require("../middleware/validateTableToken");
 
 const router = express.Router();
 
@@ -11,6 +11,6 @@ const router = express.Router();
 router.get("/menu/:slug", validateTableToken, digitalMenuController.getPublicMenu);
 
 // GET /public/products/:productId - Detalle de platillo y grupo de modificadores
-router.get("/products/:productId", digitalMenuController.getProductDetail);
+router.get("/products/:productId", ensureDigitalMenuEnabled, digitalMenuController.getProductDetail);
 
 module.exports = router;

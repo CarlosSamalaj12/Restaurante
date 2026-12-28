@@ -127,10 +127,18 @@ async function ensureDigitalMenuTables() {
       regenerated_at TIMESTAMP NULL,
       CONSTRAINT fk_tqt_table FOREIGN KEY (table_id) REFERENCES restaurant_tables(id) ON DELETE CASCADE,
       CONSTRAINT fk_tqt_menu FOREIGN KEY (menu_id) REFERENCES digital_menus(id) ON DELETE CASCADE,
+      UNIQUE KEY uq_tqt_table_menu (table_id, menu_id),
       INDEX idx_tqt_hash (token_hash),
       INDEX idx_tqt_table (table_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
   );
+  // Limpiar posibles filas duplicadas heredadas y asegurar índice único (table_id, menu_id)
+  await safeExec(
+    `DELETE t1 FROM table_qr_tokens t1
+     INNER JOIN table_qr_tokens t2
+       ON t1.table_id = t2.table_id AND t1.menu_id = t2.menu_id AND t1.id < t2.id`
+  );
+  await safeExec(`ALTER TABLE table_qr_tokens ADD UNIQUE KEY uq_tqt_table_menu (table_id, menu_id)`);
 
   // 9. Sesiones Activas de Dispositivos de Comensales
   await query(
@@ -152,22 +160,23 @@ async function ensureDigitalMenuTables() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
   );
 
-  // 10. Reseñas y Calificaciones de Platillos
+  // 10. Reseñas y Calificaciones de Platillos (account_id opcional para modo Catálogo o sin sesión)
   await query(
     `CREATE TABLE IF NOT EXISTS product_reviews (
       id INT AUTO_INCREMENT PRIMARY KEY,
       product_id INT NOT NULL,
-      account_id INT NOT NULL,
+      account_id INT NULL,
       rating TINYINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
       comment TEXT NULL,
       diner_name VARCHAR(80) NOT NULL DEFAULT 'Comensal',
       is_approved TINYINT(1) NOT NULL DEFAULT 1,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT fk_review_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE,
-      CONSTRAINT fk_review_account FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+      CONSTRAINT fk_review_account FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE SET NULL,
       INDEX idx_review_product (product_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
   );
+  await safeExec(`ALTER TABLE product_reviews MODIFY COLUMN account_id INT NULL`);
 
   // 11. Usuario del Sistema para Auto-Comanda (Sin Mesero)
   // Se inserta de forma segura evitando duplicados

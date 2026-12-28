@@ -16,6 +16,20 @@ function generateRandomSalt() {
   return crypto.randomBytes(16).toString("hex");
 }
 
+async function ensureDigitalMenuEnabled(req, res, next) {
+  try {
+    const isEnabled = await digitalMenuRepository.isModuleEnabled();
+    if (!isEnabled) {
+      throw new ForbiddenError(
+        "El servicio de Menú Digital y Auto-Comanda no está activado en este establecimiento. Contacta al administrador."
+      );
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function validateTableToken(req, res, next) {
   try {
     // 1. Validar si el módulo Premium está encendido por el Superadmin
@@ -65,6 +79,7 @@ async function validateTableToken(req, res, next) {
 }
 
 module.exports = {
+  ensureDigitalMenuEnabled,
   validateTableToken,
   generateTableToken,
   generateRandomSalt,

@@ -6,6 +6,15 @@ const { withTransaction } = require("../../common/db");
 const { BadRequestError } = require("../../common/errors");
 const { normalizeGroupType } = require("../../common/utils");
 
+function invalidateDigitalMenuCacheSafe() {
+  try {
+    const digitalMenuService = require("../digital_menu/digital_menu.service");
+    if (typeof digitalMenuService.invalidateMenuCache === "function") {
+      digitalMenuService.invalidateMenuCache();
+    }
+  } catch (_) {}
+}
+
 const MODIFIER_TEMPLATES = {
   garnish: {
     type: "garnish",
@@ -164,6 +173,7 @@ const catalogService = {
       color,
       centerId,
     });
+    invalidateDigitalMenuCacheSafe();
     return { categoryId };
   },
 
@@ -179,6 +189,7 @@ const catalogService = {
       color,
       centerId,
     });
+    invalidateDigitalMenuCacheSafe();
     return { ok: true };
   },
 
@@ -187,6 +198,7 @@ const catalogService = {
       throw new BadRequestError("Se requiere un arreglo 'order' con { id, sortOrder }");
     }
     await catalogRepository.reorderCategories(order);
+    invalidateDigitalMenuCacheSafe();
     return { success: true };
   },
 
@@ -200,6 +212,7 @@ const catalogService = {
       throw new BadRequestError("No se puede eliminar la categoría porque tiene productos asociados");
     }
     await catalogRepository.deleteCategory(id);
+    invalidateDigitalMenuCacheSafe();
     return { ok: true };
   },
 
@@ -220,6 +233,7 @@ const catalogService = {
       description: description || null,
       estimatedPrepMin: (estimatedPrepMin || estimated_prep_min) ? Number(estimatedPrepMin || estimated_prep_min) : 15,
     });
+    invalidateDigitalMenuCacheSafe();
     return { productId };
   },
 
@@ -241,6 +255,7 @@ const catalogService = {
       description,
       estimatedPrepMin: estimatedPrepMin !== undefined ? estimatedPrepMin : estimated_prep_min,
     });
+    invalidateDigitalMenuCacheSafe();
     return { ok: true };
   },
 

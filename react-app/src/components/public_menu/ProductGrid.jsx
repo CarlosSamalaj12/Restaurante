@@ -14,6 +14,7 @@ export function ProductGrid({
   hasMore = false,
   searchQuery = '',
   onClearSearch,
+  isCatalogMode = false,
   lang = 'es',
 }) {
   if (products.length === 0) {
@@ -54,6 +55,7 @@ export function ProductGrid({
             key={product.id}
             product={product}
             onSelect={onSelectProduct}
+            isCatalogMode={isCatalogMode}
             lang={lang}
           />
         ))}

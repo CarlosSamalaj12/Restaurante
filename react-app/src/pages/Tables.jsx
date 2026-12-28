@@ -232,11 +232,18 @@ export function Tables({ onBack, onSelectTable, centers, autoOpenTable, onNaviga
     const methodLabel =
       data.paymentMethod === 'cash'
         ? 'Efectivo'
-        : data.paymentMethod === 'bank_transfer'
+        : data.paymentMethod === 'transfer' || data.paymentMethod === 'bank_transfer'
         ? 'Transferencia'
         : 'Tarjeta';
     toast.info(`💳 Mesa ${data.tableCode || ''}: Cuenta solicitada (${methodLabel})`);
     loadTables();
+  };
+
+  const handleUnroutedPrintAlert = (data) => {
+    toast.warning(
+      data?.message ||
+        `⚠️ Mesa ${data?.tableCode || ''}: ${data?.products || 'Platillo'} sin impresora asignada (se usó respaldo).`
+    );
   };
 
   const handleCallWaiterDismissed = () => {
@@ -252,6 +259,7 @@ export function Tables({ onBack, onSelectTable, centers, autoOpenTable, onNaviga
     'table:update': () => loadTables(),
     'sync:completed': () => loadTables(),
     'orders:self_service_new': handleSelfServiceOrder,
+    'orders:unrouted_print_alert': handleUnroutedPrintAlert,
     'table:call_waiter': handleCallWaiter,
     'table:request_bill': handleRequestBill,
     'table:call_waiter_dismissed': handleCallWaiterDismissed,

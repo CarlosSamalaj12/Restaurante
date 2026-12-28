@@ -14,7 +14,9 @@ import {
   CheckCircle2,
   Receipt,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  Plus,
+  Minus,
 } from 'lucide-react';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
@@ -26,6 +28,7 @@ export function CartDrawer({
   cart,
   setCart,
   tableCode,
+  tableToken = '',
   menuMode = 'interactive',
   isKiosk = false,
   sessionData,
@@ -39,10 +42,23 @@ export function CartDrawer({
   const [successInfo, setSuccessInfo] = useState(null);
   const [requestingBill, setRequestingBill] = useState(false);
 
+  const isCatalogMode = String(menuMode || '').toLowerCase() === 'catalog';
+  const resolvedToken = tableToken || new URLSearchParams(window.location.search).get('t') || '';
+
   const subtotal = cart.reduce((sum, it) => sum + it.unitPrice * it.qty, 0);
 
+  const handleUpdateCartQty = (idx, delta) => {
+    setCart((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const nextQty = Math.min(99, Math.max(1, Number(item.qty || 1) + delta));
+        return { ...item, qty: nextQty };
+      })
+    );
+  };
+
   const handleSendOrder = async () => {
-    if (!cart.length) return;
+    if (!cart.length || isCatalogMode || isSending) return;
     const finalMethod = paymentMethod || 'cash';
     try {
       setIsSending(true);
@@ -60,7 +76,7 @@ export function CartDrawer({
         })),
       };
 
-      const result = await api.digitalMenu.sendGuestOrder(payload);
+      const result = await api.digitalMenu.sendGuestOrder(payload, resolvedToken);
       setSuccessInfo(result);
       setCart([]);
       if (onOrderSuccess) onOrderSuccess(result);
@@ -72,13 +88,13 @@ export function CartDrawer({
   };
 
   const handleBill = async () => {
-    if (!sessionData?.sessionToken) return;
+    if (!sessionData?.sessionToken || isCatalogMode || requestingBill) return;
     const finalMethod = paymentMethod || 'cash';
     try {
       setRequestingBill(true);
       await api.digitalMenu.requestBill(
         { sessionToken: sessionData.sessionToken, paymentMethod: finalMethod },
-        window.location.search.replace('?t=', '')
+        resolvedToken
       );
       if (onRequestBill) onRequestBill(finalMethod);
       toast.success('¡Cuenta solicitada! Un mesero se acercará a tu mesa con el cobro.');
@@ -90,7 +106,7 @@ export function CartDrawer({
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || isCatalogMode) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/80 backdrop-blur-md select-none">
@@ -225,17 +241,42 @@ export function CartDrawer({
                       )}
                     </div>
 
-                    <div className="text-right flex flex-col items-end gap-2">
-                      <span className="font-black text-white text-sm">
+                    <div className="text-right flex flex-col items-end gap-2 shrink-0">
+                      <span className="font-black text-white text-sm font-mono">
                         Q {(item.unitPrice * item.qty).toFixed(2)}
                       </span>
-                      <button
-                        onClick={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
-                        className="text-rose-400/80 hover:text-rose-300 hover:bg-rose-500/10 p-1 rounded-lg transition"
-                        title="Eliminar ítem"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex items-center bg-slate-900/90 border border-slate-700/80 rounded-xl p-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCartQty(idx, -1)}
+                            disabled={Number(item.qty || 1) <= 1}
+                            className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-300 hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
+                            title={lang === 'en' ? 'Decrease quantity' : 'Restar cantidad'}
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="w-6 text-center font-bold text-xs text-white font-mono">
+                            {item.qty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateCartQty(idx, 1)}
+                            className="w-6 h-6 rounded-lg flex items-center justify-center text-slate-300 hover:bg-slate-800 transition cursor-pointer"
+                            title={lang === 'en' ? 'Increase quantity' : 'Sumar cantidad'}
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
+                          className="text-rose-400/80 hover:text-rose-300 hover:bg-rose-500/10 p-1.5 rounded-lg transition cursor-pointer"
+                          title={lang === 'en' ? 'Remove item' : 'Eliminar ítem'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))

@@ -60,14 +60,42 @@ export function PublicMenuPage({ isKiosk = false }) {
   });
   const [isCartOpen, setIsCartOpen] = useState(false);
 
+  // Cooldown de 45s para Llamar Mesero
+  const [waiterCooldown, setWaiterCooldown] = useState(0);
+  const [callingWaiter, setCallingWaiter] = useState(false);
+
+  useEffect(() => {
+    if (waiterCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setWaiterCooldown((sec) => (sec <= 1 ? 0 : sec - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [waiterCooldown]);
+
+  const clearCart = useCallback(() => {
+    setCart([]);
+    try {
+      localStorage.removeItem(`sama_cart_${slug}`);
+    } catch (_) {}
+  }, [slug]);
+
+  // Ref de recarga para cuando la sesión se invalida en segundo plano
+  const loadMenuDataRef = useRef(null);
+
   // Hook especializado para sesiones y huella de dispositivo
   const {
     sessionData,
     setSessionData,
     bindSession,
+    clearSession,
     accountClosedNotice,
     setAccountClosedNotice,
-  } = useDigitalMenuSession(slug, tableToken);
+  } = useDigitalMenuSession(slug, tableToken, ({ wasActive }) => {
+    clearCart();
+    if (!wasActive && typeof loadMenuDataRef.current === 'function') {
+      loadMenuDataRef.current();
+    }
+  });
 
   // Modal para unirse a cuenta en mesa ocupada
   const [showJoinModal, setShowJoinModal] = useState(false);
@@ -82,13 +110,15 @@ export function PublicMenuPage({ isKiosk = false }) {
     localStorage.setItem(`sama_cart_${slug}`, JSON.stringify(cart));
   }, [cart, slug]);
 
-  // Referencia estable para evitar bucles de renderizado con bindSession
+  // Referencias estables para evitar bucles de renderizado
   const bindSessionRef = useRef(bindSession);
+  const clearSessionRef = useRef(clearSession);
   useEffect(() => {
     bindSessionRef.current = bindSession;
-  }, [bindSession]);
+    clearSessionRef.current = clearSession;
+  }, [bindSession, clearSession]);
 
-  // Carga de datos del Menú con inyección de variables CSS
+  // Carga de datos del Menú con inyección de variables CSS y sincronización estricta de mesa/sesión
   const loadMenuData = useCallback(async () => {
     try {
       setLoading(true);
@@ -109,20 +139,63 @@ export function PublicMenuPage({ isKiosk = false }) {
         root.style.setProperty('--menu-font', res.menu.font_family || 'Inter, sans-serif');
       }
 
-      // Si hay mesa y no hay sesión previa, evaluar apertura de cuenta
-      const savedSession = localStorage.getItem(`sama_diner_session_${slug}`);
-      if (res.table && !savedSession) {
-        if (res.table.hasOpenAccounts) {
-          setShowJoinModal(true);
-        } else {
-          try {
-            await bindSessionRef.current({
-              tableId: res.table.tableId,
-              joinAccountId: null,
-              alias: 'Comensal',
-              menuId: res.menu?.id || 1,
-            });
-          } catch (_) {}
+      const menuIsCatalog = String(res.menu?.mode || '').toLowerCase() === 'catalog';
+      if (menuIsCatalog) {
+        // En modo catálogo no se abren cuentas ni sesiones en el POS
+        clearSessionRef.current();
+        clearCart();
+        setShowJoinModal(false);
+        return;
+      }
+
+      // Si hay mesa (QR válido), validar si la sesión guardada corresponde a ESTA mesa y sigue abierta
+      if (res.table) {
+        let savedSessionObj = null;
+        try {
+          const raw = localStorage.getItem(`sama_diner_session_${slug}`);
+          savedSessionObj = raw ? JSON.parse(raw) : null;
+        } catch {
+          savedSessionObj = null;
+        }
+
+        let sessionValidForThisTable = false;
+        if (savedSessionObj?.sessionToken) {
+          const sameTableId =
+            Number(savedSessionObj.tableId || 0) === Number(res.table.tableId) &&
+            (!savedSessionObj.tableToken || savedSessionObj.tableToken === tableToken);
+
+          if (sameTableId) {
+            try {
+              const st = await api.digitalMenu.checkSessionStatus(savedSessionObj.sessionToken);
+              sessionValidForThisTable =
+                Boolean(st?.active ?? st?.valid) &&
+                Number(st?.tableId || res.table.tableId) === Number(res.table.tableId);
+            } catch {
+              // Ante error transitorio de red, mantener sesión de la misma mesa
+              sessionValidForThisTable = true;
+            }
+          }
+        }
+
+        if (!sessionValidForThisTable) {
+          // Si cambió de mesa o la cuenta anterior cerró: limpiar sesión + carrito viejo y vincular la nueva mesa
+          if (savedSessionObj) {
+            clearSessionRef.current();
+            clearCart();
+          }
+
+          if (res.table.hasOpenAccounts) {
+            setShowJoinModal(true);
+          } else {
+            try {
+              await bindSessionRef.current({
+                tableId: res.table.tableId,
+                joinAccountId: null,
+                alias: 'Comensal',
+                menuId: res.menu?.id || 1,
+              });
+            } catch (_) {}
+          }
         }
       }
     } catch (err) {
@@ -130,7 +203,11 @@ export function PublicMenuPage({ isKiosk = false }) {
     } finally {
       setLoading(false);
     }
-  }, [slug, tableToken]);
+  }, [slug, tableToken, clearCart]);
+
+  useEffect(() => {
+    loadMenuDataRef.current = loadMenuData;
+  }, [loadMenuData]);
 
   useEffect(() => {
     loadMenuData();
@@ -161,18 +238,36 @@ export function PublicMenuPage({ isKiosk = false }) {
     }
   }, [isKiosk, resetIdleTimer]);
 
-  // Llamar al mesero
+  const isCatalogMode = String(menu?.mode || '').toLowerCase() === 'catalog';
+
+  // Llamar al mesero con protección anti-spam (cooldown 45s) y sesión obligatoria
   const handleCallWaiter = async () => {
-    if (!sessionData?.sessionToken && !tableInfo) return;
+    if (isCatalogMode || !tableInfo || callingWaiter || waiterCooldown > 0) return;
+    if (!sessionData?.sessionToken) {
+      if (tableInfo.hasOpenAccounts) {
+        setShowJoinModal(true);
+        return;
+      }
+      toast.info(lang === 'en' ? 'Connecting your table session...' : 'Vinculando tu mesa, intenta en un segundo...');
+      return;
+    }
     try {
-      await api.digitalMenu.callWaiter(
-        { sessionToken: sessionData?.sessionToken, reason: 'Asistencia en mesa' },
+      setCallingWaiter(true);
+      const res = await api.digitalMenu.callWaiter(
+        { sessionToken: sessionData.sessionToken, reason: 'Asistencia en mesa' },
         tableToken
       );
+      setWaiterCooldown(Number(res?.cooldownSeconds || 45));
       if (navigator.vibrate) navigator.vibrate(50);
-      toast.success('¡Llamado enviado! Un mesero se acercará a tu mesa en unos instantes.');
+      toast.success(
+        lang === 'en'
+          ? 'Request sent! A waiter will be at your table shortly.'
+          : '¡Llamado enviado! Un mesero se acercará a tu mesa en unos instantes.'
+      );
     } catch (err) {
       toast.error(err.message || 'Error al llamar al mesero');
+    } finally {
+      setCallingWaiter(false);
     }
   };
 
@@ -268,6 +363,9 @@ export function PublicMenuPage({ isKiosk = false }) {
         menu={menu}
         tableInfo={tableInfo}
         onCallWaiter={handleCallWaiter}
+        waiterCooldown={waiterCooldown}
+        callingWaiter={callingWaiter}
+        isCatalogMode={isCatalogMode}
         cartItemCount={cartItemCount}
         cartTotal={cartTotal}
         onOpenCart={() => setIsCartOpen(true)}
@@ -279,7 +377,9 @@ export function PublicMenuPage({ isKiosk = false }) {
       <HeroCarousel
         promotions={promotions}
         onSelectPromotion={(promo) => {
-          if (promo.target_id) {
+          if (promo.target_type === 'category' && promo.target_id) {
+            setSelectedCategory(String(promo.target_id));
+          } else if (promo.target_id) {
             const found = products.find((p) => p.id === Number(promo.target_id));
             if (found) {
               setSelectedProduct(found);
@@ -314,6 +414,7 @@ export function PublicMenuPage({ isKiosk = false }) {
         hasMore={visibleCount < filteredProducts.length}
         searchQuery={searchQuery}
         onClearSearch={() => setSearchQuery('')}
+        isCatalogMode={isCatalogMode}
         lang={lang}
       />
 
@@ -323,16 +424,29 @@ export function PublicMenuPage({ isKiosk = false }) {
           <ProductDetailModal
             product={selectedProduct}
             onClose={() => setSelectedProduct(null)}
+            tableCode={tableInfo?.tableCode}
+            sessionToken={sessionData?.sessionToken}
+            isCatalogMode={isCatalogMode}
             lang={lang}
             onAddToCart={(item) => {
+              if (isCatalogMode) return;
+              const buildCartKey = (it) => {
+                const modIds = (it.modifiers || [])
+                  .map((m) => Number(m.id))
+                  .sort((a, b) => a - b)
+                  .join(',');
+                const normNotes = String(it.notes || '').trim().toLowerCase();
+                return `${Number(it.productId)}|${modIds}|${normNotes}`;
+              };
+              const nextKey = buildCartKey(item);
               setCart((prev) => {
-                const existingIdx = prev.findIndex(
-                  (i) => i.productId === item.productId && JSON.stringify(i.modifiers) === JSON.stringify(item.modifiers)
-                );
+                const existingIdx = prev.findIndex((i) => buildCartKey(i) === nextKey);
                 if (existingIdx > -1) {
-                  const updated = [...prev];
-                  updated[existingIdx].qty += item.qty;
-                  return updated;
+                  return prev.map((entry, idx) =>
+                    idx === existingIdx
+                      ? { ...entry, qty: Math.min(99, Number(entry.qty || 1) + Number(item.qty || 1)) }
+                      : entry
+                  );
                 }
                 return [...prev, item];
               });
@@ -343,39 +457,44 @@ export function PublicMenuPage({ isKiosk = false }) {
         )}
       </AnimatePresence>
 
-      {/* Botón Flotante Circular del Carrito (FAB) */}
-      <m.button
-        type="button"
-        whileHover={{ scale: 1.08 }}
-        whileTap={{ scale: 0.92 }}
-        onClick={() => setIsCartOpen(true)}
-        className="fixed bottom-5 right-5 sm:bottom-7 sm:right-7 z-40 w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-tr from-blue-600 via-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-2xl shadow-blue-600/40 border border-white/20 cursor-pointer transition-shadow hover:shadow-blue-500/60"
-        title="Ver Carrito de Compras"
-        aria-label="Ver Carrito de Compras"
-      >
-        <ShoppingBag className="w-6 h-6 sm:w-7 sm:h-7 stroke-[2.2]" />
-        {cartItemCount > 0 && (
-          <span className="absolute -top-1.5 -right-1.5 bg-amber-400 text-slate-950 text-xs font-black w-6 h-6 rounded-full flex items-center justify-center shadow-lg ring-3 ring-[#0B101B]">
-            {cartItemCount > 99 ? '99+' : cartItemCount}
-          </span>
-        )}
-      </m.button>
+      {/* Botón Flotante Circular del Carrito (oculto en modo Catálogo) */}
+      {!isCatalogMode && (
+        <m.button
+          type="button"
+          whileHover={{ scale: 1.08 }}
+          whileTap={{ scale: 0.92 }}
+          onClick={() => setIsCartOpen(true)}
+          className="fixed bottom-5 right-5 sm:bottom-7 sm:right-7 z-40 w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-tr from-blue-600 via-blue-500 to-indigo-500 text-white flex items-center justify-center shadow-2xl shadow-blue-600/40 border border-white/20 cursor-pointer transition-shadow hover:shadow-blue-500/60"
+          title="Ver Carrito de Compras"
+          aria-label="Ver Carrito de Compras"
+        >
+          <ShoppingBag className="w-6 h-6 sm:w-7 sm:h-7 stroke-[2.2]" />
+          {cartItemCount > 0 && (
+            <span className="absolute -top-1.5 -right-1.5 bg-amber-400 text-slate-950 text-xs font-black w-6 h-6 rounded-full flex items-center justify-center shadow-lg ring-3 ring-[#0B101B]">
+              {cartItemCount > 99 ? '99+' : cartItemCount}
+            </span>
+          )}
+        </m.button>
+      )}
 
       {/* Carrito Drawer */}
-      <CartDrawer
-        isOpen={isCartOpen}
-        onClose={() => setIsCartOpen(false)}
-        cart={cart}
-        setCart={setCart}
-        tableCode={tableInfo?.tableCode}
-        menuMode={menu?.mode}
-        isKiosk={isKiosk}
-        sessionData={sessionData}
-        lang={lang}
-        onOrderSuccess={(res) => {
-          setSessionData((prev) => ({ ...prev, accountId: res.accountId, checkNumber: res.checkNumber }));
-        }}
-      />
+      {!isCatalogMode && (
+        <CartDrawer
+          isOpen={isCartOpen}
+          onClose={() => setIsCartOpen(false)}
+          cart={cart}
+          setCart={setCart}
+          tableCode={tableInfo?.tableCode}
+          tableToken={tableToken}
+          menuMode={menu?.mode}
+          isKiosk={isKiosk}
+          sessionData={sessionData}
+          lang={lang}
+          onOrderSuccess={(res) => {
+            setSessionData((prev) => ({ ...prev, accountId: res.accountId, checkNumber: res.checkNumber }));
+          }}
+        />
+      )}
 
       {/* Modal de Selección al Escanear en Mesa Ocupada */}
       <JoinAccountModal
@@ -436,6 +555,7 @@ export function PublicMenuPage({ isKiosk = false }) {
             <button
               onClick={() => {
                 setAccountClosedNotice(false);
+                clearCart();
                 loadMenuData();
               }}
               className="w-full py-3.5 px-4 rounded-xl bg-[var(--menu-primary)] text-white text-xs font-black shadow-lg shadow-[var(--menu-primary)]/25 hover:brightness-110 transition active:scale-95"

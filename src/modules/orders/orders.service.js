@@ -13,7 +13,7 @@ const ordersService = {
   /**
    * Agrega un platillo con sus modificadores y validación de grupos requeridos.
    */
-  async addItemToAccount({ accountId, productId, seatNo = 1, qty = 1, notes = "", modifierOptionIds = [] }) {
+  async addItemToAccount({ accountId, productId, seatNo = 1, qty = 1, notes = "", modifierOptionIds = [] }, externalConn = null) {
     const parsedAccountId = Number(accountId);
     const parsedProductId = Number(productId);
     const parsedQty = Number(qty);
@@ -22,18 +22,18 @@ const ordersService = {
     if (!parsedProductId) throw new BadRequestError("productId es requerido");
     if (Number.isNaN(parsedQty) || parsedQty <= 0) throw new BadRequestError("qty debe ser mayor a 0");
 
-    const product = await ordersRepository.findProductForOrder(parsedProductId);
+    const product = await ordersRepository.findProductForOrder(parsedProductId, externalConn);
     if (!product) throw new NotFoundError("Producto no encontrado o inactivo");
     const basePrice = Number(product.base_price);
 
     const normalizedOptionIds = (modifierOptionIds || []).map((x) => Number(x)).filter((x) => !Number.isNaN(x));
     const uniqueOptionIds = [...new Set(normalizedOptionIds)];
 
-    const requiredGroups = await ordersRepository.findRequiredModifierGroups(parsedProductId);
+    const requiredGroups = await ordersRepository.findRequiredModifierGroups(parsedProductId, externalConn);
     let selectedOptions = [];
 
     if (uniqueOptionIds.length) {
-      selectedOptions = await ordersRepository.findAllowedModifierOptions(parsedProductId, uniqueOptionIds);
+      selectedOptions = await ordersRepository.findAllowedModifierOptions(parsedProductId, uniqueOptionIds, externalConn);
       if (selectedOptions.length !== uniqueOptionIds.length) {
         throw new BadRequestError("Hay opciones de modificador no permitidas para este platillo");
       }
@@ -78,7 +78,7 @@ const ordersService = {
     const unitPrice = money(basePrice + modifierPrice);
     const lineTotal = money(unitPrice * parsedQty);
 
-    return withTransaction(async (conn) => {
+    const runInsert = async (conn) => {
       const itemId = await ordersRepository.insertOrderItem(
         {
           accountId: parsedAccountId,
@@ -109,14 +109,17 @@ const ordersService = {
       );
 
       return { itemId };
-    });
+    };
+
+    return externalConn ? runInsert(externalConn) : withTransaction(runInsert);
   },
 
   /**
    * Envía a cocina/bar todos los ítems pendientes de una cuenta, genera los tickets agrupados
    * por centro de producción y dispara la impresión térmica en segundo plano.
    */
-  async sendOrder(accountId) {
+  async sendOrder(accountId, options = {}) {
+    const { guestAlias = null, skipGenericOrderEvent = false } = options || {};
     const parsedAccountId = Number(accountId);
     if (!parsedAccountId) throw new BadRequestError("accountId inválido");
 
@@ -187,6 +190,7 @@ const ordersService = {
       waiter_name: account.waiter_name,
       waiter_id: account.waiter_id,
       order_source: account.order_source,
+      guest_alias: guestAlias || null,
     };
 
     // Obtener configuración de copias de comanda (por defecto 1 o configurado en Settings/FEL)
@@ -200,7 +204,45 @@ const ordersService = {
     } catch (_) {}
 
     for (const ticket of tickets) {
-      if (!ticket.centerId) continue;
+      if (!ticket.centerId) {
+        // Respaldo automático: si un producto no tiene centro/impresora asignada, imprimir en respaldo + alertar al POS
+        const unroutedNames = (ticket.items || []).map((i) => i.productName).join(", ");
+        console.warn(
+          `[PRINT] Productos sin centro de produccion asignado en cuenta ${accountMeta.check_number}: ${unroutedNames}`
+        );
+        emitEvent("orders:unrouted_print_alert", {
+          accountId: parsedAccountId,
+          checkNumber: accountMeta.check_number,
+          tableCode: accountMeta.table_code,
+          products: unroutedNames,
+          message: `⚠️ Mesa ${accountMeta.table_code}: ${unroutedNames} sin impresora asignada (se usó respaldo).`,
+        });
+        ordersRepository
+          .findFallbackPrinter()
+          .then((fallbackCenter) => {
+            if (!fallbackCenter) {
+              console.warn(`[PRINT] Sin impresora de respaldo disponible para cuenta ${accountMeta.check_number}`);
+              return;
+            }
+            printService
+              .printKitchenTicket(ticket, fallbackCenter, accountMeta, { copies: kitchenCopies })
+              .then((result) => {
+                if (!result.ok && !result.skipped) {
+                  console.warn(
+                    `[PRINT] Fallo imprimiendo respaldo cuenta ${accountMeta.check_number}: ${result.error}`
+                  );
+                }
+              })
+              .catch((e) => {
+                console.error(`[PRINT] Excepcion imprimiendo respaldo: ${e.message}`);
+              });
+          })
+          .catch((e) => {
+            console.error(`[PRINT] Error buscando impresora de respaldo: ${e.message}`);
+          });
+        continue;
+      }
+
       ordersRepository
         .findProductionCenter(ticket.centerId)
         .then((center) => {
@@ -223,11 +265,13 @@ const ordersService = {
         });
     }
 
-    emitEvent("sales:order", {
-      accountId: parsedAccountId,
-      checkNumber: account.check_number,
-      itemsCount: items.length,
-    });
+    if (!skipGenericOrderEvent) {
+      emitEvent("sales:order", {
+        accountId: parsedAccountId,
+        checkNumber: account.check_number,
+        itemsCount: items.length,
+      });
+    }
 
     return {
       ok: true,

@@ -39,6 +39,7 @@ const digitalMenuController = {
     const tableId = req.tableContext.tableId;
     const result = await digitalMenuService.bindDeviceSession({
       tableId,
+      tableContext: req.tableContext,
       deviceFingerprint,
       guestAlias,
       joinAccountId,
@@ -68,13 +69,13 @@ const digitalMenuController = {
 
   callWaiter: asyncHandler(async (req, res) => {
     const { sessionToken, reason } = req.body || {};
-    const result = await digitalMenuService.callWaiter(sessionToken, reason);
+    const result = await digitalMenuService.callWaiter(sessionToken, reason, req.tableContext);
     res.json(result);
   }),
 
   requestBill: asyncHandler(async (req, res) => {
     const { sessionToken, paymentMethod } = req.body || {};
-    const result = await digitalMenuService.requestBill(sessionToken, paymentMethod);
+    const result = await digitalMenuService.requestBill(sessionToken, paymentMethod, req.tableContext);
     res.json(result);
   }),
 

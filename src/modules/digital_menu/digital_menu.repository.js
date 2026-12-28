@@ -23,13 +23,59 @@ const digitalMenuRepository = {
     );
   },
 
+  // ─── Garantizar usuario virtual 9999 (Auto-Comanda) antes de abrir cuentas QR ───
+  async ensureVirtualAutoComandaUser(conn = null) {
+    const [existing] = await query(`SELECT id FROM staff_users WHERE id = 9999 LIMIT 1`, [], conn);
+    if (existing.length) return 9999;
+    const [centers] = await query(`SELECT id FROM operation_centers LIMIT 1`, [], conn);
+    const centerId = centers.length ? centers[0].id : null;
+    await query(
+      `INSERT IGNORE INTO staff_users (id, full_name, role, pin_code, operation_center_id)
+       VALUES (9999, 'Auto-Comanda (Cliente QR / Kiosco)', 'waiter', NULL, ?)`,
+      [centerId],
+      conn
+    );
+    return 9999;
+  },
+
   // ─── Gestión de Menús ───
   async getMenus(onlyActive = false) {
     const where = onlyActive ? "WHERE is_active = 1" : "";
     const [rows] = await query(`SELECT * FROM digital_menus ${where} ORDER BY id ASC`);
+    if (!rows.length) return [];
+
+    // Para administración (onlyActive === false), devolver también categoryIds y productIds reales
+    let catsByMenu = {};
+    let prodsByMenu = {};
+    if (!onlyActive) {
+      const menuIds = rows.map((r) => r.id);
+      const [catRows] = await query(
+        `SELECT menu_id, category_id FROM digital_menu_categories WHERE menu_id IN (?) ORDER BY sort_order ASC`,
+        [menuIds]
+      );
+      const [prodRows] = await query(
+        `SELECT menu_id, product_id FROM digital_menu_products WHERE menu_id IN (?) ORDER BY sort_order ASC`,
+        [menuIds]
+      );
+      for (const c of catRows) {
+        if (!catsByMenu[c.menu_id]) catsByMenu[c.menu_id] = [];
+        catsByMenu[c.menu_id].push(Number(c.category_id));
+      }
+      for (const p of prodRows) {
+        if (!prodsByMenu[p.menu_id]) prodsByMenu[p.menu_id] = [];
+        prodsByMenu[p.menu_id].push(Number(p.product_id));
+      }
+    }
+
     return rows.map((r) => ({
       ...r,
       social_links: typeof r.social_links === "string" ? JSON.parse(r.social_links || "{}") : r.social_links,
+      ...(!onlyActive
+        ? {
+            categoryIds: catsByMenu[r.id] || [],
+            productIds: prodsByMenu[r.id] || [],
+          }
+        : {}),
     }));
   },
 
@@ -145,7 +191,10 @@ const digitalMenuRepository = {
               p.image_url, p.description, p.description_en, p.dietary_tags, p.estimated_prep_min,
               COALESCE(p.rating_avg, 5.0) AS rating_avg,
               COALESCE(p.rating_count, 0) AS rating_count,
-              dmp.is_featured, dmp.sort_order
+              dmp.is_featured, dmp.sort_order,
+              (SELECT COUNT(*) FROM product_modifier_groups pmg
+               INNER JOIN modifier_groups mg ON mg.id = pmg.group_id
+               WHERE pmg.product_id = p.id AND mg.is_active = 1) AS modifier_count
        FROM digital_menu_products dmp
        INNER JOIN products p ON p.id = dmp.product_id
        WHERE dmp.menu_id = ? AND p.is_active = 1 ${catClause}
@@ -158,6 +207,7 @@ const digitalMenuRepository = {
       rating_avg: Number(Number(r.rating_avg || 5.0).toFixed(1)),
       rating_count: Number(r.rating_count || 0),
       sales_count: Number(r.rating_count || 0),
+      modifier_count: Number(r.modifier_count || 0),
       dietary_tags: typeof r.dietary_tags === "string" ? JSON.parse(r.dietary_tags || "[]") : r.dietary_tags || [],
     }));
   },
@@ -378,10 +428,10 @@ const digitalMenuRepository = {
 
   async regenerateTableToken(tableId, menuId, tokenHash, salt) {
     await query(
-      `UPDATE table_qr_tokens 
-       SET token_hash = ?, salt = ?, regenerated_at = NOW(), is_active = 1
-       WHERE table_id = ? AND menu_id = ?`,
-      [tokenHash, salt, tableId, menuId]
+      `INSERT INTO table_qr_tokens (table_id, menu_id, token_hash, salt, is_active, regenerated_at)
+       VALUES (?, ?, ?, ?, 1, NOW())
+       ON DUPLICATE KEY UPDATE token_hash = VALUES(token_hash), salt = VALUES(salt), regenerated_at = NOW(), is_active = 1`,
+      [tableId, menuId, tokenHash, salt]
     );
   },
 
@@ -402,10 +452,13 @@ const digitalMenuRepository = {
   // ─── Sesiones Activas de Dispositivos de Comensales ───
   async findSessionByToken(sessionToken) {
     const [rows] = await query(
-      `SELECT dds.*, a.status AS account_status, a.check_number, t.code AS table_code
+      `SELECT dds.*, a.status AS account_status, a.check_number,
+              t.code AS table_code, t.is_active AS table_is_active,
+              dm.mode AS menu_mode, dm.slug AS menu_slug, dm.is_active AS menu_is_active
        FROM diner_device_sessions dds
        INNER JOIN accounts a ON a.id = dds.account_id
        INNER JOIN restaurant_tables t ON t.id = dds.table_id
+       LEFT JOIN digital_menus dm ON dm.id = dds.menu_id
        WHERE dds.session_token = ? LIMIT 1`,
       [sessionToken]
     );
@@ -452,11 +505,11 @@ const digitalMenuRepository = {
   },
 
   // ─── Reseñas de Platillos ───
-  async createReview({ productId, accountId, rating, comment, dinerName }) {
+  async createReview({ productId, accountId = null, rating, comment, dinerName }) {
     const [res] = await query(
       `INSERT INTO product_reviews (product_id, account_id, rating, comment, diner_name, is_approved)
        VALUES (?, ?, ?, ?, ?, 1)`,
-      [productId, accountId, rating, comment || null, dinerName || "Comensal"]
+      [productId, accountId || null, rating, comment || null, dinerName || "Comensal"]
     );
 
     // Recalcular estadísticas del producto

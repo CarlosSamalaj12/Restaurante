@@ -27,6 +27,8 @@ const { emitEvent } = require("../../common/sockets");
 // ─── Memoria Caché de Alto Rendimiento para Menú Digital (< 5ms) ───
 const publicMenuCache = new Map();
 const CACHE_TTL_MS = 60 * 1000; // 60 segundos de TTL
+const WAITER_CALL_COOLDOWN_MS = 45 * 1000; // 45s de cooldown por mesa
+const waiterCallCooldowns = new Map();
 
 function invalidateMenuCache(menuIdOrSlug = null) {
   if (!menuIdOrSlug) {
@@ -41,6 +43,7 @@ function invalidateMenuCache(menuIdOrSlug = null) {
 }
 
 const digitalMenuService = {
+  invalidateMenuCache,
   // ─── Control de Módulo Premium (Exclusivo Superadmin) ───
   async isModuleEnabled() {
     return digitalMenuRepository.isModuleEnabled();
@@ -147,10 +150,22 @@ const digitalMenuService = {
   },
 
   // ─── Vinculación de Dispositivo a Cuenta (Device Binding) ───
-  async bindDeviceSession({ tableId, deviceFingerprint, guestAlias = "Comensal", joinAccountId = null, menuId }) {
+  async bindDeviceSession({ tableId, tableContext = null, deviceFingerprint, guestAlias = "Comensal", joinAccountId = null, menuId }) {
     const parsedTableId = Number(tableId);
     if (!parsedTableId) throw new BadRequestError("tableId es requerido");
     if (!deviceFingerprint) throw new BadRequestError("deviceFingerprint es requerido");
+
+    // En modo catálogo (solo lectura) NO se abren cuentas ni sesiones en el POS
+    if (tableContext && String(tableContext.menuMode || "").toLowerCase() === "catalog") {
+      throw new ForbiddenError("Este menú digital está en modo catálogo (solo lectura) y no permite abrir cuentas.");
+    }
+    const effectiveMenuId = Number(tableContext?.menuId || menuId || 0);
+    if (effectiveMenuId) {
+      const targetMenu = await digitalMenuRepository.getMenuById(effectiveMenuId);
+      if (targetMenu && String(targetMenu.mode || "").toLowerCase() === "catalog") {
+        throw new ForbiddenError("Este menú digital está en modo catálogo (solo lectura) y no permite abrir cuentas.");
+      }
+    }
 
     const table = await tablesRepository.findById(parsedTableId);
     if (!table) throw new NotFoundError("Mesa no encontrada");
@@ -161,6 +176,7 @@ const digitalMenuService = {
       return {
         sessionToken: existingSession.session_token,
         accountId: existingSession.account_id,
+        tableId: parsedTableId,
         checkNumber: existingSession.check_number,
         guestAlias: existingSession.guest_alias,
         tableCode: table.code,
@@ -187,6 +203,7 @@ const digitalMenuService = {
       const tempCheckNumber = `TMP-QR-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`;
 
       targetAccountId = await withTransaction(async (conn) => {
+        await digitalMenuRepository.ensureVirtualAutoComandaUser(conn);
         const accId = await accountsRepository.createAccountRecord(
           {
             tableId: parsedTableId,
@@ -228,7 +245,7 @@ const digitalMenuService = {
       deviceFingerprint,
       tableId: parsedTableId,
       accountId: targetAccountId,
-      menuId: Number(menuId || 1),
+      menuId: Number(tableContext?.menuId || menuId || 1),
       guestAlias: String(guestAlias || "Comensal").slice(0, 50),
     });
 
@@ -237,6 +254,7 @@ const digitalMenuService = {
     return {
       sessionToken,
       accountId: targetAccountId,
+      tableId: parsedTableId,
       checkNumber: account?.check_number,
       guestAlias,
       tableCode: table.code,
@@ -249,7 +267,10 @@ const digitalMenuService = {
     const session = await digitalMenuRepository.findSessionByToken(sessionToken);
     if (!session) return { active: false, valid: false };
 
-    const isOpen = String(session.account_status) === "open" && String(session.status) === "active";
+    const isOpen =
+      String(session.account_status) === "open" &&
+      String(session.status) === "active" &&
+      String(session.menu_mode || "").toLowerCase() !== "catalog";
     if (!isOpen && session.status === "active") {
       await digitalMenuRepository.closeDeviceSession(sessionToken);
     }
@@ -258,6 +279,7 @@ const digitalMenuService = {
       active: isOpen,
       valid: isOpen,
       accountId: session.account_id,
+      tableId: Number(session.table_id),
       checkNumber: session.check_number,
       tableCode: session.table_code,
       accountStatus: session.account_status,
@@ -265,102 +287,94 @@ const digitalMenuService = {
     };
   },
 
-  // ─── Envío de Auto-Comanda (Mesa QR o Kiosco) ───
+  // ─── Envío de Auto-Comanda (Mesa QR) ───
   async sendGuestOrder({ sessionToken, tableContext, items, isKiosk = false, kioskDetails = {}, paymentMethod = "cash" }) {
     if (!Array.isArray(items) || items.length === 0) {
       throw new BadRequestError("El carrito está vacío");
     }
-    if (tableContext && String(tableContext.menuMode || "").toLowerCase() === "catalog") {
+
+    // Cerrar endpoint abierto de Kiosco salvo habilitación explícita de entorno
+    if (isKiosk && process.env.ALLOW_PUBLIC_KIOSK !== "true") {
+      throw new ForbiddenError("El modo Kiosco no está habilitado en este establecimiento.");
+    }
+
+    // Validar cantidades enteras razonables en todos los ítems antes de escribir en BD
+    for (const item of items) {
+      const parsedQty = Number(item.qty);
+      if (!Number.isInteger(parsedQty) || parsedQty < 1 || parsedQty > 99) {
+        throw new BadRequestError("Cantidad inválida en uno de los platillos (debe ser un entero entre 1 y 99).");
+      }
+    }
+
+    // Flujo QR en Mesa: exigir código QR válido, activo y en modo interactivo
+    if (!tableContext || !tableContext.tableId) {
+      throw new ForbiddenError("Escanea nuevamente el código QR de tu mesa para enviar pedidos.");
+    }
+    if (String(tableContext.menuMode || "").toLowerCase() === "catalog") {
       throw new ForbiddenError("Este menú digital está en modo catálogo (solo lectura) y no admite pedidos.");
     }
 
-    let accountId = null;
-    let tableCode = "";
-    let orderSource = isKiosk ? "kiosk" : "qr_guest";
-    let guestAlias = "Comensal";
+    if (!sessionToken) {
+      throw new BadRequestError("Sesión de mesa no encontrada. Por favor escanea el código QR nuevamente.");
+    }
+    const session = await digitalMenuRepository.findSessionByToken(sessionToken);
+    if (!session || String(session.account_status) !== "open") {
+      throw new ForbiddenError("La cuenta de esta mesa ya no se encuentra abierta.");
+    }
+    if (Number(session.table_id) !== Number(tableContext.tableId)) {
+      throw new ForbiddenError("Tu sesión pertenece a otra mesa. Recarga la página desde el QR de tu mesa actual.");
+    }
+    if (String(session.menu_mode || "").toLowerCase() === "catalog") {
+      throw new ForbiddenError("Este menú digital está en modo catálogo (solo lectura) y no admite pedidos.");
+    }
+    if (session.table_is_active === 0 || session.menu_is_active === 0) {
+      throw new ForbiddenError("Esta mesa o menú se encuentra temporalmente desactivado.");
+    }
 
-    if (isKiosk) {
-      // Flujo Kiosco: "Comer en Salón" o "Para Llevar"
-      const { orderType, tableNumber, customerName } = kioskDetails || {};
-      guestAlias = customerName || "Cliente Kiosco";
+    const accountId = session.account_id;
+    const tableCode = session.table_code;
+    const guestAlias = session.guest_alias || "Comensal";
+    const orderSource = "qr_guest";
 
-      // Determinar o crear mesa/cuenta de kiosco
-      let kioskTableId = 1; // Fallback
-      if (orderType === "dine_in" && tableNumber) {
-        const [foundTable] = await tablesRepository.findByCode(String(tableNumber).trim());
-        if (foundTable) kioskTableId = foundTable.id;
+    // Insertar TODOS los ítems de forma ATÓMICA: si alguno falla validación, se revierte todo sin duplicar nada
+    await withTransaction(async (conn) => {
+      if (paymentMethod) {
+        await accountsRepository.updateRequestedPaymentMethod(accountId, paymentMethod, conn);
       }
-
-      const tempCheck = `KIOSK-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 900 + 100)}`;
-      const table = await tablesRepository.findById(kioskTableId);
-      tableCode = table ? table.code : "KIOSKO";
-
-      accountId = await withTransaction(async (conn) => {
-        const newAccId = await accountsRepository.createAccountRecord(
+      for (const item of items) {
+        await ordersService.addItemToAccount(
           {
-            tableId: kioskTableId,
-            centerId: table ? table.operation_center_id : 1,
-            waiterId: 9999,
-            shiftId: null,
-            customerId: null,
-            guestCount: 1,
-            tempCheckNumber: tempCheck,
+            accountId,
+            productId: Number(item.productId),
+            seatNo: Number(item.seatNo || 1),
+            qty: Number(item.qty || 1),
+            notes: String(item.notes || "").slice(0, 200),
+            modifierOptionIds: (item.modifierOptionIds || []).map(Number),
           },
           conn
         );
-        const checkNumber = `KSC-${String(Number(newAccId)).padStart(4, "0")}`;
-        await accountsRepository.updateCheckNumber(newAccId, checkNumber, conn);
-        await conn.query(
-          `UPDATE accounts SET order_source = 'kiosk', requested_payment_method = ? WHERE id = ?`,
-          [paymentMethod, newAccId]
-        );
-        return newAccId;
-      });
-    } else {
-      // Flujo QR en Mesa con Sesión
-      if (!sessionToken) {
-        throw new BadRequestError("Sesión de mesa no encontrada. Por favor escanea el código QR nuevamente.");
       }
-      const session = await digitalMenuRepository.findSessionByToken(sessionToken);
-      if (!session || String(session.account_status) !== "open") {
-        throw new ForbiddenError("La cuenta de esta mesa ya no se encuentra abierta.");
-      }
-      accountId = session.account_id;
-      tableCode = session.table_code;
-      guestAlias = session.guest_alias;
+    });
 
-      if (paymentMethod) {
-        await accountsRepository.updateRequestedPaymentMethod(accountId, paymentMethod);
-      }
-    }
-
-    // Insertar cada ítem recalculando su precio en el servidor
-    for (const item of items) {
-      await ordersService.addItemToAccount({
-        accountId,
-        productId: Number(item.productId),
-        seatNo: Number(item.seatNo || 1),
-        qty: Number(item.qty || 1),
-        notes: String(item.notes || "").slice(0, 200),
-        modifierOptionIds: (item.modifierOptionIds || []).map(Number),
-      });
-    }
-
-    // Disparar comanda a cocina e impresión térmica
-    const sendResult = await ordersService.sendOrder(accountId);
+    // Disparar comanda a cocina/bar e impresión térmica (con alias del comensal y sin duplicar evento POS)
+    const sendResult = await ordersService.sendOrder(accountId, {
+      guestAlias,
+      skipGenericOrderEvent: true,
+    });
 
     const account = await accountsRepository.findById(accountId);
+    const totalUnitsSent = items.reduce((sum, it) => sum + Number(it.qty || 1), 0);
 
     // Notificación en tiempo real al POS y KDS (sin mesero)
     emitEvent("orders:self_service_new", {
       tableCode,
       checkNumber: account?.check_number,
       accountId,
-      itemsCount: items.length,
+      itemsCount: totalUnitsSent,
       guestAlias,
       orderSource,
       requestedPaymentMethod: paymentMethod,
-      alertMessage: `🔔 ¡Nueva auto-comanda en Mesa ${tableCode}! (Sin Mesero)`,
+      alertMessage: `🔔 ¡Nueva auto-comanda en Mesa ${tableCode}! (${guestAlias})`,
     });
 
     return {
@@ -368,19 +382,41 @@ const digitalMenuService = {
       checkNumber: account?.check_number,
       accountId,
       tableCode,
-      itemsSent: items.length,
-      printTickets: sendResult?.destinations || [],
+      itemsSent: totalUnitsSent,
+      printTickets: sendResult?.tickets || [],
     };
   },
 
   // ─── Acciones de Comensal en Mesa ───
-  async callWaiter(sessionToken, reason = "Asistencia en mesa") {
+  async callWaiter(sessionToken, reason = "Asistencia en mesa", tableContext = null) {
     if (!sessionToken) throw new BadRequestError("Token de sesión de mesa requerido");
+    if (!tableContext || !tableContext.tableId) {
+      throw new ForbiddenError("Escanea el código QR de tu mesa para llamar a un mesero.");
+    }
+    if (String(tableContext.menuMode || "").toLowerCase() === "catalog") {
+      throw new ForbiddenError("Este menú está en modo catálogo (solo lectura).");
+    }
+
     const session = await digitalMenuRepository.findSessionByToken(sessionToken);
     if (!session) throw new NotFoundError("Sesión de mesa inválida");
+    if (Number(session.table_id) !== Number(tableContext.tableId)) {
+      throw new ForbiddenError("Tu sesión corresponde a otra mesa. Escanea el QR de tu mesa actual.");
+    }
     if (session.account_status && session.account_status !== "open") {
       throw new BadRequestError("La sesión de esta mesa ya no se encuentra activa");
     }
+
+    // Cooldown de 45 segundos por mesa para evitar spam de alertas
+    const cooldownKey = `table:${session.table_id}`;
+    const lastCallAt = waiterCallCooldowns.get(cooldownKey) || 0;
+    const elapsed = Date.now() - lastCallAt;
+    if (elapsed < WAITER_CALL_COOLDOWN_MS) {
+      const remainingSec = Math.ceil((WAITER_CALL_COOLDOWN_MS - elapsed) / 1000);
+      throw new BadRequestError(
+        `Ya notificamos a un mesero para tu mesa. Podrás volver a llamar en ${remainingSec} segundos.`
+      );
+    }
+    waiterCallCooldowns.set(cooldownKey, Date.now());
 
     await accountsRepository.updateCallWaiterStatus(session.account_id, "requested");
 
@@ -392,13 +428,23 @@ const digitalMenuService = {
       timestamp: new Date().toISOString(),
     });
 
-    return { ok: true, message: "Un mesero ha sido notificado y se acercará a tu mesa." };
+    return { ok: true, cooldownSeconds: 45, message: "Un mesero ha sido notificado y se acercará a tu mesa." };
   },
 
-  async requestBill(sessionToken, paymentMethod = "card_pos") {
+  async requestBill(sessionToken, paymentMethod = "card_pos", tableContext = null) {
     if (!sessionToken) throw new BadRequestError("Token de sesión de mesa requerido");
+    if (!tableContext || !tableContext.tableId) {
+      throw new ForbiddenError("Escanea el código QR de tu mesa para solicitar la cuenta.");
+    }
+    if (String(tableContext.menuMode || "").toLowerCase() === "catalog") {
+      throw new ForbiddenError("Este menú está en modo catálogo (solo lectura).");
+    }
+
     const session = await digitalMenuRepository.findSessionByToken(sessionToken);
     if (!session) throw new NotFoundError("Sesión de mesa inválida");
+    if (Number(session.table_id) !== Number(tableContext.tableId)) {
+      throw new ForbiddenError("Tu sesión corresponde a otra mesa. Escanea el QR de tu mesa actual.");
+    }
     if (session.account_status && session.account_status !== "open") {
       throw new BadRequestError("La cuenta de esta mesa ya no se encuentra abierta");
     }
@@ -419,25 +465,35 @@ const digitalMenuService = {
 
   async attendWaiterCall(tableId) {
     if (!tableId) throw new BadRequestError("ID de mesa requerido");
+    waiterCallCooldowns.delete(`table:${Number(tableId)}`);
     await accountsRepository.dismissWaiterCallByTable(Number(tableId));
     emitEvent("table:call_waiter_dismissed", { tableId: Number(tableId) });
     return { ok: true, message: "Llamado de mesero marcado como atendido." };
   },
 
   async createReview({ productId, sessionToken, rating, comment, dinerName }) {
-    const parsedRating = Math.max(1, Math.min(5, Number(rating)));
-    let accountId = 1;
+    const parsedProductId = Number(productId);
+    if (!parsedProductId) {
+      throw new BadRequestError("productId es requerido para publicar una reseña");
+    }
+    const rawRating = Number(rating);
+    if (Number.isNaN(rawRating) || rawRating < 1 || rawRating > 5) {
+      throw new BadRequestError("La calificación debe ser un número entre 1 y 5 estrellas");
+    }
+    const parsedRating = Math.round(rawRating);
+
+    let accountId = null;
     if (sessionToken) {
       const session = await digitalMenuRepository.findSessionByToken(sessionToken);
       if (session) accountId = session.account_id;
     }
 
     const reviewId = await digitalMenuRepository.createReview({
-      productId: Number(productId),
+      productId: parsedProductId,
       accountId,
       rating: parsedRating,
-      comment,
-      dinerName: dinerName || "Comensal",
+      comment: comment ? String(comment).trim().slice(0, 500) : null,
+      dinerName: String(dinerName || "Comensal").trim().slice(0, 80) || "Comensal",
     });
 
     invalidateMenuCache();

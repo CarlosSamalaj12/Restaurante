@@ -19,11 +19,13 @@ const getCategoryFallbackIcon = (name = '', description = '') => {
   return '🍽️';
 };
 
-export function ProductCard({ product, onSelect, lang = 'es' }) {
+export function ProductCard({ product, onSelect, isCatalogMode = false, lang = 'es' }) {
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
 
-  const isCustomizable = product.modifier_groups && product.modifier_groups.length > 0;
+  const isCustomizable =
+    Number(product.modifier_count || 0) > 0 ||
+    (Array.isArray(product.modifier_groups) && product.modifier_groups.length > 0);
   const displayName = getLocalizedName(product, lang);
   const displayDescription = getLocalizedDescription(product, lang);
   const fallbackIcon = getCategoryFallbackIcon(displayName, displayDescription);
@@ -144,18 +146,20 @@ export function ProductCard({ product, onSelect, lang = 'es' }) {
               : (lang === 'en' ? 'Details' : 'Detalles')}
           </button>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelect(product);
-            }}
-            className="w-8 h-8 rounded-full bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/30 transition active:scale-90 cursor-pointer"
-            title={t(lang, 'addToCart')}
-            aria-label={t(lang, 'addToCart')}
-          >
-            <Plus className="w-4 h-4 stroke-[2.5]" />
-          </button>
+          {!isCatalogMode && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect(product);
+              }}
+              className="w-8 h-8 rounded-full bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-600/30 transition active:scale-90 cursor-pointer"
+              title={t(lang, 'addToCart')}
+              aria-label={t(lang, 'addToCart')}
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+            </button>
+          )}
         </div>
       </div>
     </m.div>

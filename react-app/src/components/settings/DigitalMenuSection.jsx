@@ -474,8 +474,8 @@ export function DigitalMenuSection({ authUser }) {
         logo_url: menu.logo_url || '',
         banner_url: menu.banner_url || '',
         social_links: menu.social_links || { instagram: '', facebook: '', tiktok: '', whatsapp: '' },
-        categoryIds: menu.categoryIds || allCategories.map((c) => c.id),
-        productIds: menu.productIds || allProducts.map((p) => p.id),
+        categoryIds: Array.isArray(menu.categoryIds) ? menu.categoryIds : allCategories.map((c) => c.id),
+        productIds: Array.isArray(menu.productIds) ? menu.productIds : allProducts.map((p) => p.id),
       });
     } else {
       setMenuForm({
@@ -2055,10 +2055,16 @@ export function DigitalMenuSection({ authUser }) {
                         key={cat.id}
                         type="button"
                         onClick={() => {
-                          const next = isChecked
-                            ? menuForm.categoryIds.filter((id) => id !== cat.id)
+                          const nextCats = isChecked
+                            ? menuForm.categoryIds.filter((id) => Number(id) !== Number(cat.id))
                             : [...menuForm.categoryIds, cat.id];
-                          setMenuForm({ ...menuForm, categoryIds: next });
+                          const catProductIds = allProducts
+                            .filter((p) => Number(p.category_id) === Number(cat.id))
+                            .map((p) => p.id);
+                          const nextProds = isChecked
+                            ? (menuForm.productIds || []).filter((pid) => !catProductIds.includes(pid))
+                            : [...new Set([...(menuForm.productIds || []), ...catProductIds])];
+                          setMenuForm({ ...menuForm, categoryIds: nextCats, productIds: nextProds });
                         }}
                         className={`p-2.5 rounded-xl text-xs font-semibold flex items-center gap-2 text-left transition ${
                           isChecked

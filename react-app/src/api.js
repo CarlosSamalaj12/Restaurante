@@ -1023,14 +1023,15 @@ export const api = {
   digitalMenu: {
     // Público (Comensales)
     getPublicMenu: (slug = 'default', token = '') =>
-      request(`/public/menu/${slug}${token ? `?t=${encodeURIComponent(token)}` : ''}`),
-    getProductDetail: (productId) => request(`/public/products/${productId}`),
+      request(`/public/menu/${encodeURIComponent(slug)}${token ? `?t=${encodeURIComponent(token)}` : ''}`),
+    getProductDetail: (productId) => request(`/public/products/${encodeURIComponent(productId)}`),
     bindDeviceSession: (data, token = '') =>
       request(`/public/session/bind${token ? `?t=${encodeURIComponent(token)}` : ''}`, {
         method: 'POST',
         body: data,
       }),
-    checkSessionStatus: (sessionToken) => request(`/public/session/${sessionToken}/status`),
+    checkSessionStatus: (sessionToken) =>
+      request(`/public/session/${encodeURIComponent(sessionToken)}/status`),
     sendGuestOrder: (data, token = '') =>
       request(`/public/orders/send${token ? `?t=${encodeURIComponent(token)}` : ''}`, {
         method: 'POST',

@@ -43,13 +43,30 @@ export function ModifierWizard({
   groups = [],
   selectedModifiers = [],
   onChangeModifiers,
+  currentStep: controlledStep,
+  onStepChange,
   notes = '',
   onChangeNotes,
   lang = 'es',
 }) {
-  const [currentStep, setCurrentStep] = useState(0);
+  const [internalStep, setInternalStep] = useState(0);
   const [showNotes, setShowNotes] = useState(false);
   const autoAdvanceTimerRef = useRef(null);
+
+  const isControlled = typeof controlledStep === 'number' && typeof onStepChange === 'function';
+  const currentStep = Math.min(
+    Math.max(0, isControlled ? controlledStep : internalStep),
+    Math.max(0, groups.length - 1)
+  );
+  const setCurrentStep = (next) => {
+    const resolved = typeof next === 'function' ? next(currentStep) : next;
+    const clamped = Math.min(Math.max(0, resolved), Math.max(0, groups.length - 1));
+    if (isControlled) {
+      onStepChange(clamped);
+    } else {
+      setInternalStep(clamped);
+    }
+  };
 
   const quickNotes = lang === 'en' ? QUICK_NOTES_EN : QUICK_NOTES_ES;
 
@@ -66,13 +83,23 @@ export function ModifierWizard({
 
   const currentGroup = groups[currentStep] || groups[0];
   const min = Math.max(0, Number(currentGroup.min_select || 0));
-  const max = Math.max(1, Number(currentGroup.max_select || 1));
-  const isSingle = max === 1;
+  const rawMax = Math.max(0, Number(currentGroup.max_select || 0));
+  const hasMaxLimit = rawMax > 0;
+  const max = hasMaxLimit ? Math.max(min, rawMax) : Infinity;
+  const isSingle = hasMaxLimit && max === 1;
 
-  const currentGroupSelected = selectedModifiers.filter((m) => m.group_id === currentGroup.id);
+  const currentGroupSelected = selectedModifiers.filter((m) => Number(m.group_id) === Number(currentGroup.id));
   const count = currentGroupSelected.length;
-  const isStepValid = count >= min;
-  const isStepComplete = isSingle ? count === 1 : count === max;
+  const isStepValid = count >= min && (!hasMaxLimit || count <= max);
+  const isStepComplete = isSingle ? count === 1 : hasMaxLimit ? count === max : count >= min && count > 0;
+
+  const allGroupsValid = groups.every((grp) => {
+    const grpMin = Math.max(0, Number(grp.min_select || 0));
+    const grpRawMax = Math.max(0, Number(grp.max_select || 0));
+    const grpMax = grpRawMax > 0 ? Math.max(grpMin, grpRawMax) : 0;
+    const grpCount = selectedModifiers.filter((m) => Number(m.group_id) === Number(grp.id)).length;
+    return grpCount >= grpMin && (grpMax === 0 || grpCount <= grpMax);
+  });
 
   // Disparador de auto-avance suave al siguiente paso
   const triggerAutoAdvance = () => {
@@ -92,8 +119,8 @@ export function ModifierWizard({
     }
 
     if (isSingle) {
-      const withoutGroup = selectedModifiers.filter((m) => m.group_id !== currentGroup.id);
-      const isAlreadySelected = selectedModifiers.some((m) => m.id === option.id);
+      const withoutGroup = selectedModifiers.filter((m) => Number(m.group_id) !== Number(currentGroup.id));
+      const isAlreadySelected = selectedModifiers.some((m) => Number(m.id) === Number(option.id));
       if (isAlreadySelected && min === 0) {
         onChangeModifiers(withoutGroup);
       } else {
@@ -110,9 +137,9 @@ export function ModifierWizard({
         triggerAutoAdvance();
       }
     } else {
-      const exists = selectedModifiers.some((m) => m.id === option.id);
+      const exists = selectedModifiers.some((m) => Number(m.id) === Number(option.id));
       if (exists) {
-        onChangeModifiers(selectedModifiers.filter((m) => m.id !== option.id));
+        onChangeModifiers(selectedModifiers.filter((m) => Number(m.id) !== Number(option.id)));
       } else {
         if (count < max) {
           onChangeModifiers([
@@ -125,7 +152,7 @@ export function ModifierWizard({
               price_delta: Number(option.price_delta || 0),
             },
           ]);
-          if (count + 1 === max) {
+          if (hasMaxLimit && count + 1 === max) {
             triggerAutoAdvance();
           }
         }
@@ -220,9 +247,13 @@ export function ModifierWizard({
             <p className="text-xs text-slate-400 mt-0.5">
               {isSingle
                 ? (lang === 'en' ? 'Choose 1 option' : 'Elige 1 sola opción')
-                : (lang === 'en'
-                    ? `Select up to ${max} options (min. ${min})`
-                    : `Selecciona hasta ${max} opciones (mínimo ${min})`)}
+                : hasMaxLimit
+                  ? (lang === 'en'
+                      ? `Select up to ${max} options (min. ${min})`
+                      : `Selecciona hasta ${max} opciones (mínimo ${min})`)
+                  : (lang === 'en'
+                      ? `Select at least ${min} option(s)`
+                      : `Selecciona al menos ${min} opción(es)`)}
             </p>
           </div>
 
@@ -242,7 +273,7 @@ export function ModifierWizard({
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             )}
             <span>
-              {count} / {max}
+              {hasMaxLimit ? `${count} / ${max}` : `${count} / mín ${min}`}
             </span>
           </div>
         </div>
@@ -368,10 +399,24 @@ export function ModifierWizard({
             <span>{lang === 'en' ? 'Next step' : 'Siguiente paso'}</span>
             <ChevronRight className="w-4 h-4" />
           </button>
+        ) : !isStepValid ? (
+          <span className="text-xs text-amber-300 font-semibold flex items-center gap-1">
+            <AlertCircle className="w-4 h-4 text-amber-400" />
+            <span>
+              {lang === 'en'
+                ? `${Math.max(0, min - count)} more required`
+                : `Te falta${min - count === 1 ? '' : 'n'} ${Math.max(0, min - count)} opción(es)`}
+            </span>
+          </span>
+        ) : !allGroupsValid ? (
+          <span className="text-xs text-amber-300 font-semibold flex items-center gap-1">
+            <AlertCircle className="w-4 h-4 text-amber-400" />
+            <span>{lang === 'en' ? 'Required steps pending' : 'Faltan pasos obligatorios'}</span>
+          </span>
         ) : (
           <span className="text-xs text-emerald-400 font-semibold flex items-center gap-1">
             <CheckCircle2 className="w-4 h-4" />
-            <span>{lang === 'en' ? 'All options reviewed' : 'Opciones completas'}</span>
+            <span>{lang === 'en' ? 'All options complete' : 'Opciones completas'}</span>
           </span>
         )}
       </div>

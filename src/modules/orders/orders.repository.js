@@ -183,6 +183,56 @@ const ordersRepository = {
     return rows[0] || null;
   },
 
+  async findFallbackPrinter(conn = null) {
+    // 1. Buscar primer centro de producción activo con IP configurada
+    const [pcRows] = await query(
+      `SELECT pc.id, pc.name, pc.printer_name,
+              COALESCE(p.ip, pc.printer_ip) AS printer_ip,
+              COALESCE(p.port, pc.printer_port, 9100) AS printer_port,
+              COALESCE(p.paper_width, '80mm') AS paper_width
+       FROM production_centers pc
+       LEFT JOIN printers p ON p.id = pc.printer_id
+       WHERE pc.is_active = 1
+         AND COALESCE(p.ip, pc.printer_ip) IS NOT NULL
+         AND TRIM(COALESCE(p.ip, pc.printer_ip)) <> ''
+       ORDER BY pc.id ASC
+       LIMIT 1`,
+      [],
+      conn
+    );
+    if (pcRows?.[0]) {
+      return {
+        ...pcRows[0],
+        name: `RESPALDO (${pcRows[0].name})`,
+        isFallback: true,
+      };
+    }
+
+    // 2. Respaldo secundario: primera impresora física activa (Caja / General)
+    try {
+      const [prnRows] = await query(
+        `SELECT id, name AS printer_name, ip AS printer_ip,
+                COALESCE(port, 9100) AS printer_port,
+                COALESCE(paper_width, '80mm') AS paper_width
+         FROM printers
+         WHERE is_active = 1 AND ip IS NOT NULL AND TRIM(ip) <> ''
+         ORDER BY id ASC
+         LIMIT 1`,
+        [],
+        conn
+      );
+      if (prnRows?.[0]) {
+        return {
+          ...prnRows[0],
+          name: `RESPALDO (${prnRows[0].printer_name})`,
+          isFallback: true,
+        };
+      }
+    } catch (_) {}
+
+    return null;
+  },
+
   async updateItemSeat(itemId, newSeatNo, conn = null) {
     const [result] = await query(
       `UPDATE order_items SET seat_no = ? WHERE id = ? AND status = 'active'`,
