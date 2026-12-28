@@ -393,7 +393,6 @@ export function OrderItemsList({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4"
-            onClick={handleCloseNotes}
           >
             <m.div
               initial={{ scale: 0.95, opacity: 0, y: 10 }}

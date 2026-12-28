@@ -163,7 +163,6 @@ export function CategoriesSection({ categories, onReload, centers }) {
       {confirmDelete && (
         <div
           className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
-          onClick={() => setConfirmDelete(null)}
         >
           <m.div
             initial={{ scale: 0.9, opacity: 0 }}

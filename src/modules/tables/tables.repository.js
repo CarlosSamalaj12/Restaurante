@@ -101,10 +101,28 @@ const tablesRepository = {
 
   /**
    * Obtiene el ID de la primera área disponible en el sistema.
+   * Si dining_areas está vacía (ej. tras limpiar la BD), crea automáticamente 'Salón Principal'.
    */
   async getFirstAreaId(conn = null) {
-    const [areas] = await query(`SELECT id FROM dining_areas LIMIT 1`, [], conn);
-    return areas.length > 0 ? areas[0].id : 1;
+    const [areas] = await query(
+      `SELECT id FROM dining_areas ORDER BY is_active DESC, sort_order ASC, id ASC LIMIT 1`,
+      [],
+      conn
+    );
+    if (areas.length > 0) return areas[0].id;
+    return this.createArea({ name: "Salón Principal", isActive: 1, sortOrder: 0 }, conn);
+  },
+
+  /**
+   * Verifica si existe un área de comedor por ID.
+   */
+  async areaExists(areaId, conn = null) {
+    const [rows] = await query(
+      `SELECT id FROM dining_areas WHERE id = ? LIMIT 1`,
+      [Number(areaId)],
+      conn
+    );
+    return rows.length > 0;
   },
 
   /**

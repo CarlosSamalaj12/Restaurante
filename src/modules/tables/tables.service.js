@@ -31,7 +31,10 @@ const tablesService = {
       throw new BadRequestError("centerId y code son requeridos");
     }
 
-    const resolvedAreaId = areaId ? Number(areaId) : await tablesRepository.getFirstAreaId();
+    let resolvedAreaId = areaId ? Number(areaId) : null;
+    if (!resolvedAreaId || !(await tablesRepository.areaExists(resolvedAreaId))) {
+      resolvedAreaId = await tablesRepository.getFirstAreaId();
+    }
     const insertId = await tablesRepository.createTable({
       areaId: resolvedAreaId,
       centerId: Number(centerId),
@@ -53,9 +56,12 @@ const tablesService = {
     }
 
     let resolvedAreaId = areaId ? Number(areaId) : null;
-    if (!resolvedAreaId) {
+    if (!resolvedAreaId || !(await tablesRepository.areaExists(resolvedAreaId))) {
       const existingTable = await tablesRepository.findById(parsedTableId);
-      resolvedAreaId = existingTable?.area_id || (await tablesRepository.getFirstAreaId());
+      resolvedAreaId =
+        existingTable?.area_id && (await tablesRepository.areaExists(existingTable.area_id))
+          ? existingTable.area_id
+          : await tablesRepository.getFirstAreaId();
     }
     await tablesRepository.updateTable(parsedTableId, {
       areaId: resolvedAreaId,

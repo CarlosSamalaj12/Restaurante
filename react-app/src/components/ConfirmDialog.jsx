@@ -87,7 +87,6 @@ export function ConfirmDialog({
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in"
       role="dialog"
       aria-modal="true"
-      onClick={() => !loading && handleCancel && handleCancel()}
     >
       <div
         className="relative w-full max-w-md max-h-[90vh] overflow-y-auto overscroll-contain bg-white rounded-3xl shadow-2xl border border-slate-100 transform transition-all animate-scale-in"

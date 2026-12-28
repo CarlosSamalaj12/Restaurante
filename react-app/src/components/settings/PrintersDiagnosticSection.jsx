@@ -1057,7 +1057,6 @@ function AuditReportModal({ auditData, loading, onClose }) {
   return (
     <div
       className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
-      onClick={onClose}
     >
       <m.div
         initial={{ scale: 0.95, opacity: 0 }}

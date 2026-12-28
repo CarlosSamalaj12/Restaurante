@@ -219,7 +219,6 @@ export function CentersSection({ centers, onReload }) {
       {deleteModal && (
         <div
           className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center z-50 p-4"
-          onClick={() => setDeleteModal(null)}
         >
           <m.div
             initial={{ scale: 0.94, opacity: 0 }}

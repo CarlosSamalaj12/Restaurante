@@ -445,11 +445,9 @@ export function VersionMaintenanceSection() {
       <AnimatePresence>
         {confirmModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <button
-              type="button"
-              aria-label="Cerrar modal"
-              onClick={() => !launching && setConfirmModalOpen(false)}
-              className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm w-full h-full border-none cursor-default"
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm w-full h-full"
             />
 
             <m.div

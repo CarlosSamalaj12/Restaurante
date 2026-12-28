@@ -12,11 +12,9 @@ export function InstallPwaModal({ isOpen, onClose, onInstall, hasNativePrompt, i
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
         {/* Backdrop con blur */}
-        <button
-          type="button"
-          aria-label="Cerrar ventana"
-          onClick={onClose}
-          className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm w-full h-full border-none cursor-default"
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm w-full h-full"
         />
 
         {/* Modal Window */}

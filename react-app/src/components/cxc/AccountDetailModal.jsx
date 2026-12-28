@@ -72,7 +72,7 @@ export function AccountDetailModal({ accountId, onClose, onRefresh }) {
 
   if (loading) {
     return (
-      <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
         <m.div
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -90,7 +90,7 @@ export function AccountDetailModal({ accountId, onClose, onRefresh }) {
   const status = statusConfig[account.status] || statusConfig.pending;
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
       <m.div
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}

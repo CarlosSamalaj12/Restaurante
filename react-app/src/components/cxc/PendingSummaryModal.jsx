@@ -144,7 +144,7 @@ export function PendingSummaryModal({ onClose }) {
 
   if (loading) {
     return (
-      <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
         <div className="bg-white rounded-2xl w-full max-w-5xl p-10 flex justify-center">
           <Loader2 className="w-8 h-8 animate-spin text-gray-400" />
         </div>
@@ -155,7 +155,7 @@ export function PendingSummaryModal({ onClose }) {
   if (!data) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4" onClick={onClose}>
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
       <m.div
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}

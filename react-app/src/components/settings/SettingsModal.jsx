@@ -68,9 +68,6 @@ export function DiscardConfirmOverlay({ open, onContinue, onDiscard }) {
   return (
     <div
       className="fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onContinue();
-      }}
     >
       <m.div
         initial={{ scale: 0.94, opacity: 0 }}
@@ -123,6 +120,7 @@ export function SettingsModal({
   footer,
   isDirty = false,
   disabled = false,
+  closeOnBackdrop = false,
   maxWidth = 'sm:max-w-md',
   bodyClassName = 'p-5',
   zIndex = 'z-50',
@@ -140,7 +138,7 @@ export function SettingsModal({
     <>
       <div
         className={`fixed inset-0 bg-black/50 backdrop-blur-[1px] ${zIndex} flex items-end sm:items-center justify-center p-0 sm:p-4`}
-        onClick={handleBackdropClick}
+        onClick={closeOnBackdrop ? handleBackdropClick : undefined}
       >
         <m.div
           initial={{ y: '100%', opacity: 0.9 }}

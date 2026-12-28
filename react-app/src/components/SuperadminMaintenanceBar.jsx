@@ -91,11 +91,9 @@ export function SuperadminMaintenanceBar({
       <AnimatePresence>
         {confirmOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <button
-              type="button"
-              aria-label="Cerrar confirmación"
-              onClick={() => !loading && setConfirmOpen(false)}
-              className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm w-full h-full border-none cursor-default"
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm w-full h-full"
             />
 
             <m.div

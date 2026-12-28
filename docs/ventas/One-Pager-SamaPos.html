@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>SamaPos - One Pager Comercial</title>
+<style>
+  @page { size: Letter; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 8.5in; height: 11in; }
+  body {
+    font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+    color: #172033;
+    background: #ffffff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    overflow: hidden;
+  }
+  .page {
+    width: 8.5in;
+    height: 11in;
+    padding: 0.34in 0.42in 0.3in;
+    display: flex;
+    flex-direction: column;
+    gap: 0.12in;
+  }
+
+  /* HEADER */
+  .hero {
+    background: linear-gradient(115deg, #08182b 0%, #0c2a45 58%, #0e5f63 100%);
+    border-radius: 14px;
+    padding: 0.24in 0.28in;
+    color: #ffffff;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .hero::after {
+    content: "";
+    position: absolute;
+    right: -0.55in;
+    top: -0.7in;
+    width: 2.5in;
+    height: 2.5in;
+    border-radius: 50%;
+    background: rgba(15, 163, 163, 0.16);
+  }
+  .brand { display: flex; align-items: center; gap: 0.15in; position: relative; z-index: 1; }
+  .mark {
+    width: 0.62in; height: 0.62in; border-radius: 16px;
+    background: linear-gradient(135deg, #12b3a8, #0e7c66);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 26pt; font-weight: 800; color: #ffffff;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.25);
+  }
+  .brand h1 { font-size: 23pt; letter-spacing: -0.5px; line-height: 1; }
+  .brand p { font-size: 8.2pt; color: #b9d7e6; margin-top: 4px; letter-spacing: 1.1px; text-transform: uppercase; }
+  .hero-right { text-align: right; position: relative; z-index: 1; max-width: 3.3in; }
+  .hero-right .tag {
+    display: inline-block; background: #f5b73d; color: #1a2333;
+    font-size: 7.4pt; font-weight: 800; letter-spacing: 0.6px;
+    padding: 4px 9px; border-radius: 999px; text-transform: uppercase;
+  }
+  .hero-right h2 { font-size: 13.2pt; line-height: 1.18; margin-top: 7px; font-weight: 700; }
+  .hero-right h2 span { color: #6fe0d6; }
+
+  /* QUICK BAR */
+  .quickbar {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.08in;
+  }
+  .quick {
+    background: #f2f7f8; border: 1px solid #d9e9eb; border-radius: 9px;
+    padding: 0.08in 0.1in; display: flex; align-items: center; gap: 7px;
+  }
+  .quick .dot { width: 7px; height: 7px; border-radius: 50%; background: #0fa3a3; flex: 0 0 auto; }
+  .quick b { font-size: 7.9pt; color: #0b2b3c; }
+  .quick small { display: block; font-size: 6.7pt; color: #5a7180; line-height: 1.25; }
+
+  /* MAIN */
+  .main { display: flex; gap: 0.14in; flex: 0 0 auto; min-height: 0; }
+  .left { width: 62.5%; display: flex; flex-direction: column; gap: 0.09in; }
+  .right { width: 37.5%; display: flex; flex-direction: column; gap: 0.09in; }
+
+  .section-title {
+    font-size: 7.2pt; font-weight: 800; letter-spacing: 1.3px;
+    text-transform: uppercase; color: #0e7c66; margin-bottom: 3px;
+  }
+
+  .grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0.075in;
+  }
+  .card {
+    background: #ffffff; border: 1px solid #dfe8ee; border-radius: 9px;
+    padding: 0.085in 0.095in; position: relative;
+  }
+  .card .num {
+    position: absolute; top: 0.07in; right: 0.08in;
+    font-size: 6.2pt; font-weight: 800; color: #b6c7d2;
+  }
+  .card h3 { font-size: 8.2pt; color: #0b2b3c; margin-bottom: 2px; line-height: 1.15; }
+  .card p { font-size: 6.75pt; line-height: 1.32; color: #4a5d6b; }
+  .card .accent { width: 18px; height: 3px; border-radius: 2px; background: #0fa3a3; margin-bottom: 4px; }
+  .card:nth-child(3n) .accent { background: #f5b73d; }
+  .card:nth-child(4n) .accent { background: #2b7bbb; }
+
+  .extras {
+    background: #0b2b3c; color: #d7e7ee; border-radius: 9px;
+    padding: 0.085in 0.11in; font-size: 6.9pt; line-height: 1.35;
+  }
+  .extras b { color: #ffffff; }
+  .extras span { color: #6fe0d6; font-weight: 700; }
+
+  /* RIGHT COLUMN */
+  .panel {
+    border: 1px solid #dfe8ee; border-radius: 10px; padding: 0.1in 0.11in;
+    background: #ffffff;
+  }
+  .panel.alt { background: #f7fbfb; border-color: #cfe7e4; }
+  .panel.dark {
+    background: linear-gradient(135deg, #0b2b3c, #0e5f63);
+    border: none; color: #ffffff;
+  }
+  .panel h3 {
+    font-size: 8pt; text-transform: uppercase; letter-spacing: 0.9px;
+    color: #0e7c66; margin-bottom: 5px;
+  }
+  .panel.dark h3 { color: #6fe0d6; }
+  .panel ul { list-style: none; }
+  .panel li {
+    font-size: 7pt; line-height: 1.38; color: #3f5361;
+    padding-left: 11px; position: relative; margin-bottom: 2px;
+  }
+  .panel li::before {
+    content: ""; position: absolute; left: 0; top: 4px;
+    width: 4px; height: 4px; border-radius: 50%; background: #0fa3a3;
+  }
+  .panel.dark li { color: #e2f1f4; }
+  .panel.dark li::before { background: #f5b73d; }
+
+  .pack {
+    display: flex; align-items: flex-start; gap: 7px;
+    padding: 4px 0; border-bottom: 1px dashed #dbe6ec;
+  }
+  .pack:last-child { border-bottom: none; }
+  .pack .badge {
+    flex: 0 0 auto; font-size: 6.2pt; font-weight: 800; letter-spacing: 0.4px;
+    background: #e7f4f2; color: #0e7c66; border-radius: 5px; padding: 2px 5px;
+    text-transform: uppercase; margin-top: 1px;
+  }
+  .pack .badge.pro { background: #e8f0fa; color: #23639c; }
+  .pack .badge.pre { background: #fdf1dc; color: #9a5d00; }
+  .pack p { font-size: 6.7pt; line-height: 1.3; color: #435664; }
+  .pack b { color: #102a3a; }
+
+  .cta {
+    text-align: center; padding: 0.12in 0.1in;
+  }
+  .cta .big {
+    font-size: 11.5pt; font-weight: 800; color: #ffffff; line-height: 1.15;
+  }
+  .cta .small { font-size: 7pt; color: #b9d7e6; margin-top: 3px; }
+  .cta .contact {
+    margin-top: 7px; font-size: 7.2pt; color: #ffffff; line-height: 1.5;
+  }
+  .cta .contact b { color: #f5b73d; }
+
+  /* HOW IT WORKS */
+  .how {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.08in;
+    min-height: 0;
+  }
+  .steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.075in; }
+  .step {
+    background: #f7fbfb; border: 1px solid #d5e7e7; border-radius: 9px;
+    padding: 0.075in 0.085in; position: relative;
+  }
+  .step .n {
+    width: 15px; height: 15px; border-radius: 50%;
+    background: #0e7c66; color: #ffffff; font-size: 6.8pt; font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center;
+    margin-bottom: 3px;
+  }
+  .step b { display: block; font-size: 7.8pt; color: #0b2b3c; margin-bottom: 1px; }
+  .step p { font-size: 6.6pt; line-height: 1.3; color: #4a5d6b; }
+
+  .bottom { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.075in; }
+  .bottom-box {
+    background: #ffffff; border: 1px solid #dfe8ee; border-radius: 9px;
+    padding: 0.07in 0.09in;
+  }
+  .bottom-box h4 {
+    font-size: 6.6pt; text-transform: uppercase; letter-spacing: 0.8px;
+    color: #0e7c66; margin-bottom: 2px;
+  }
+  .bottom-box p { font-size: 6.6pt; line-height: 1.32; color: #4a5d6b; }
+
+  /* FOOTER */
+  .footer {
+    border-top: 2px solid #0fa3a3; padding-top: 0.07in;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .footer p { font-size: 6.6pt; color: #6b7f8c; line-height: 1.35; }
+  .footer .brandline { font-weight: 800; color: #0b2b3c; font-size: 7.4pt; letter-spacing: 0.3px; }
+  .footer .right { text-align: right; }
+  .footer .pill {
+    display: inline-block; background: #0b2b3c; color: #ffffff;
+    font-size: 6.4pt; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- HERO -->
+  <div class="hero">
+    <div class="brand">
+      <div class="mark">S</div>
+      <div>
+        <h1>SamaPos</h1>
+        <p>Restaurant &amp; Hotel POS</p>
+      </div>
+    </div>
+    <div class="hero-right">
+      <span class="tag">Todo en uno</span>
+      <h2>El punto de venta que controla tu restaurante <span>de la mesa a la cocina, la caja y la rentabilidad.</span></h2>
+    </div>
+  </div>
+
+  <!-- QUICK BAR -->
+  <div class="quickbar">
+    <div class="quick"><span class="dot"></span><div><b>Multi-sucursal</b><small>Varias operaciones, un solo sistema</small></div></div>
+    <div class="quick"><span class="dot"></span><div><b>Modo offline</b><small>Sigue vendiendo sin internet</small></div></div>
+    <div class="quick"><span class="dot"></span><div><b>Impresión en red</b><small>LAN local o nube con Print Agent</small></div></div>
+    <div class="quick"><span class="dot"></span><div><b>FEL Guatemala</b><small>Factura electrónica integrada</small></div></div>
+  </div>
+
+  <!-- MAIN -->
+  <div class="main">
+    <div class="left">
+      <div>
+        <div class="section-title">Funcionalidades principales</div>
+        <div class="grid">
+
+          <div class="card">
+            <div class="accent"></div>
+            <span class="num">01</span>
+            <h3>POS y mapa de mesas</h3>
+            <p>Mesas por área, estado en vivo, múltiples cuentas por mesa, mesa rápida, búsqueda de tickets y alertas de pedidos demorados.</p>
+          </div>
+
+          <div class="card">
+            <div class="accent"></div>
+            <span class="num">02</span>
+            <h3>Comandas y KDS</h3>
+            <p>Envío directo a cocina y bar. Pantalla KDS con tiempos, estaciones, pedidos completados, anulados y reporte de productividad.</p>
+          </div>
+
+          <div class="card">
+            <div class="accent"></div>
+            <span class="num">03</span>
+            <h3>Cuentas y cobros</h3>
+            <p>Modificadores, notas, asientos, descuentos, propina automática, pagos mixtos, reapertura, reembolsos y cambio de forma de pago.</p>
+          </div>
+
+          <div class="card">
+            <div class="accent"></div>
+            <span class="num">04</span>
+            <h3>División y unión</h3>
+            <p>Dividir por partes iguales, monto personalizado o compartida. Unir cuentas, transferir asientos, mover ítems y rastrear cada cuenta.</p>
+          </div>
+
+          <div class="card">
+            <div class="accent"></div>
+            <span class="num">05</span>
+            <h3>Menú digital QR/NFC</h3>
+            <p>El cliente ordena desde su celular, llama al mesero, pide la cuenta y deja reseñas. Banners, fotos, kiosco y traducción ES/EN con IA.</p>
+          </div>
+
+          <div class="card">
+            <div class="accent"></div>
+            <span class="num">06</span>
+            <h3>Inventario y recetas</h3>
+            <p>Stock, costo, mínimo, entradas, salidas y ajustes. Recetas por producto y descuento automático de insumos al cobrar.</p>
+          </div>
+
+          <div class="card">
+            <div class="accent"></div>
+            <span class="num">07</span>
+            <h3>Reportes y dashboard</h3>
+            <p>Ventas por producto, categoría, mesero, centro y forma de pago. Ticket promedio, propinas, anulados, utilidad y margen. Excel y PDF.</p>
+          </div>
+
+          <div class="card">
+            <div class="accent"></div>
+            <span class="num">08</span>
+            <h3>Facturación FEL</h3>
+            <p>DTE ante SAT con Infile, Digifact o Guatefacturas. Consulta de NIT, factura automática por método de pago, XML, PDF y QR.</p>
+          </div>
+
+        </div>
+      </div>
+
+      <div class="extras">
+        <b>También incluye:</b>
+        caja y arqueo por turno, gastos y proveedores con utilidad neta, cuentas por cobrar (CXC), integración con Hotel PMS,
+        impresión térmica 58/80 mm con ruteo por categoría, licenciamiento por terminal, roles y permisos con PIN de supervisor,
+        modo mantenimiento con versiones, PWA instalable y auditoría completa. <span>Todo en una sola plataforma.</span>
+      </div>
+    </div>
+
+    <div class="right">
+      <div class="panel alt">
+        <h3>Ideal para</h3>
+        <ul>
+          <li>Restaurantes de mesa y servicio completo</li>
+          <li>Cafeterías, panaderías y bares</li>
+          <li>Hoteles y hostales con restaurante</li>
+          <li>Clubes y comedores institucionales</li>
+          <li>Cadenas de 2 a 10 sucursales</li>
+        </ul>
+      </div>
+
+      <div class="panel">
+        <h3>Por qué elegirlo</h3>
+        <ul>
+          <li>Reemplaza POS, KDS, inventario, caja y reportes en un solo sistema</li>
+          <li>Opera con o sin internet</li>
+          <li>Imprime en impresoras locales aunque el servidor esté en la nube</li>
+          <li>Controla varias sucursales desde un panel</li>
+          <li>Decide con datos: ventas, gastos y utilidad real</li>
+          <li>Seguridad por roles y autorización con PIN</li>
+        </ul>
+      </div>
+
+      <div class="panel">
+        <h3>Paquetes</h3>
+        <div class="pack">
+          <span class="badge">Básico</span>
+          <p><b>POS + mesas + KDS + impresión + caja + reportes.</b> Para cafeterías y restaurantes pequeños.</p>
+        </div>
+        <div class="pack">
+          <span class="badge pro">Pro</span>
+          <p><b>Básico + inventario + gastos + CXC + dashboard + menú QR.</b> Para restaurantes en crecimiento.</p>
+        </div>
+        <div class="pack">
+          <span class="badge pre">Premium</span>
+          <p><b>Pro + FEL + Hotel PMS + multi-sucursal + Print Agent + licencias.</b> Para hoteles, cadenas y franquicias.</p>
+        </div>
+      </div>
+
+      <div class="panel dark cta">
+        <div class="big">Agenda una demo</div>
+        <div class="small">Te mostramos tu operación funcionando en 20 minutos.</div>
+        <div class="contact">
+          <b>SamaPos</b><br>
+          WhatsApp: +502 5414 0195<br>
+          Correo: tsamalaj@gmail.com<br>
+          Web: rest.sistemaspanajachel.tech
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HOW IT WORKS -->
+  <div class="how">
+    <div class="section-title">Cómo funciona</div>
+    <div class="steps">
+      <div class="step">
+        <span class="n">1</span>
+        <b>Configura</b>
+        <p>Menú, mesas, usuarios, impresoras y sucursales en una sola configuración.</p>
+      </div>
+      <div class="step">
+        <span class="n">2</span>
+        <b>Ordena</b>
+        <p>El mesero toma la comanda desde PC, tablet o celular con su PIN.</p>
+      </div>
+      <div class="step">
+        <span class="n">3</span>
+        <b>Produce y cobra</b>
+        <p>Cocina ve el pedido en el KDS. Caja cobra con propinas, descuentos y pagos mixtos.</p>
+      </div>
+      <div class="step">
+        <span class="n">4</span>
+        <b>Controla</b>
+        <p>Reportes, inventario y utilidad en tiempo real para decidir mejor.</p>
+      </div>
+    </div>
+    <div class="bottom">
+      <div class="bottom-box">
+        <h4>Incluye</h4>
+        <p>Implementación, configuración, capacitación del equipo y soporte.</p>
+      </div>
+      <div class="bottom-box">
+        <h4>Requisitos</h4>
+        <p>PC, tablet o celular con navegador. Internet opcional. Impresora térmica opcional.</p>
+      </div>
+      <div class="bottom-box">
+        <h4>Modalidad</h4>
+        <p>Instalación local en tu restaurante o en la nube (VPS). Tú eliges.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <div class="footer">
+    <div>
+      <div class="brandline">SamaPos — Tu restaurante bajo control.</div>
+      <p>POS · KDS · Menú QR · Inventario · Caja · Reportes · FEL · Hotel PMS · Offline</p>
+    </div>
+    <div class="right">
+      <span class="pill">Solicita una demostración</span>
+      <p style="margin-top:3px;">WhatsApp +502 5414 0195 · tsamalaj@gmail.com</p>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

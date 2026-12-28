@@ -507,7 +507,6 @@ export function KitchenNotesSection({ notes = [], onReload }) {
         {confirmDelete && (
           <div
             className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4"
-            onClick={() => setConfirmDelete(null)}
           >
             <m.div
               initial={{ scale: 0.95, opacity: 0 }}

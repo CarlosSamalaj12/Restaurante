@@ -254,7 +254,6 @@ export function TerminalsSection({
       {confirmDelete && (
         <div
           className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-          onClick={() => setConfirmDelete(null)}
         >
           <m.div
             initial={{ scale: 0.9, opacity: 0 }}
