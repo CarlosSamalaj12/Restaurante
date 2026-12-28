@@ -234,14 +234,13 @@ export function PrintBridgeSetupCard({ agentStatus, routingMode, onSwitchToAgent
 
                 <ol className="space-y-2 text-xs text-slate-700 list-decimal list-inside bg-white rounded-xl p-3.5 border border-slate-200/70">
                   <li>
-                    <strong>Descomprime el archivo .zip</strong> en cualquier carpeta de la PC de caja (ej. en Documentos).
+                    <strong>Descomprime el .zip</strong> y haz doble clic en <code className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-slate-900">SamaPos-Impresora.bat</code> (acepta el permiso de Administrador).
                   </li>
                   <li>
-                    Haz doble clic en <code className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-slate-900">SamaPos-Impresora.bat</code>.
-                    <span className="text-slate-500"> (Si falta Node.js, el mismo archivo te abre el link de descarga).</span>
+                    Elige <strong>[1] Ver conexión en vivo y dejar permanente oculto</strong>: verás en verde <code className="px-1 rounded bg-emerald-50 text-emerald-700 font-mono">[CONECTADO]</code> y podrás probar una impresión ahí mismo.
                   </li>
                   <li>
-                    Elige <strong>[1] Iniciar ahora</strong> para probar, o <strong>[2] Activar inicio automático</strong> para que arranque solo en segundo plano cada vez que prendas la PC.
+                    Presiona <strong>ENTER</strong>: se instala en la carpeta protegida <code className="px-1 rounded bg-slate-100 font-mono">C:\ProgramData\SamaPos-Impresora</code> como servicio invisible al encender Windows. Después puedes borrar el .zip de Descargas.
                   </li>
                 </ol>
               </div>
