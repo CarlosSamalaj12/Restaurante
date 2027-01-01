@@ -155,9 +155,29 @@ function extractClientIp(reqOrSocket) {
 }
 
 // ───────── Registro de Agente vía SSE (Nuevo puente 0 dependencias) ─────────
-function registerSseAgent(req, res, meta = {}) {
+async function registerSseAgent(req, res, meta = {}) {
   const connectionId = `sse-${crypto.randomBytes(6).toString("hex")}`;
   const ip = extractClientIp(req);
+
+  // Sincronizar nombre actual del restaurante desde BD (ej. si el negocio cambió de nombre)
+  let liveRestaurantName = "SamaPos";
+  try {
+    liveRestaurantName = await getRestaurantName();
+  } catch (_) {}
+
+  let resolvedAgentName = String(meta.agentName || "Puente Local").slice(0, 80);
+  if (/^Caja Windows\s*\(.+\)$/i.test(resolvedAgentName)) {
+    resolvedAgentName = `Caja Windows (${liveRestaurantName})`.slice(0, 80);
+  } else if (/^Puente\s+.+\(.+\)$/i.test(resolvedAgentName)) {
+    resolvedAgentName = resolvedAgentName.replace(/\([^)]+\)$/, `(${liveRestaurantName})`).slice(0, 80);
+  }
+
+  // Evitar timeouts del socket HTTP en conexiones SSE de larga duración
+  try {
+    req.setTimeout?.(0);
+    res.setTimeout?.(0);
+    req.socket?.setKeepAlive?.(true, 15000);
+  } catch (_) {}
 
   res.status(200);
   res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -170,11 +190,13 @@ function registerSseAgent(req, res, meta = {}) {
   // Padding inicial de 2 KB para forzar flush inmediato en proxies Nginx/Cloudflare
   try {
     res.write(`: ${" ".repeat(2048)}\n\n`);
+    res.flush?.();
   } catch (_) {}
 
   const writeSse = (eventName, payload) => {
     try {
       res.write(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
+      res.flush?.();
       return true;
     } catch (_) {
       return false;
@@ -185,7 +207,7 @@ function registerSseAgent(req, res, meta = {}) {
     connectionId,
     transport: "sse",
     agentId: String(meta.agentId || `bridge-${connectionId.slice(-6)}`).slice(0, 80),
-    agentName: String(meta.agentName || "Puente Local").slice(0, 80),
+    agentName: resolvedAgentName,
     platform: String(meta.platform || "node").slice(0, 40),
     ip,
     connectedAt: new Date().toISOString(),
@@ -201,23 +223,30 @@ function registerSseAgent(req, res, meta = {}) {
     },
   };
 
-  // Si el mismo agentId se reconecta, cerrar la conexión fantasma anterior
+  // Registrar la nueva conexión ANTES de cerrar cualquier fantasma previo con mismo agentId
+  // para evitar parpadeos falsos de "Sin puente conectado" en la UI durante reconexiones limpias
+  const replacedOld = [];
   for (const [oldId, existing] of connectedAgents.entries()) {
     if (existing.agentId === agentEntry.agentId && oldId !== connectionId) {
       connectedAgents.delete(oldId);
-      try {
-        existing.close?.();
-      } catch (_) {}
+      replacedOld.push(existing);
     }
   }
 
   connectedAgents.set(connectionId, agentEntry);
+  for (const oldAgent of replacedOld) {
+    try {
+      oldAgent.close?.();
+    } catch (_) {}
+  }
+
   console.log(
     `[PRINT AGENT] Puente SSE "${agentEntry.agentName}" (${agentEntry.platform}) conectado desde ${ip}`
   );
 
   writeSse("registered", {
     ok: true,
+    restaurantName: liveRestaurantName,
     agentInfo: {
       agentId: agentEntry.agentId,
       agentName: agentEntry.agentName,
@@ -229,15 +258,16 @@ function registerSseAgent(req, res, meta = {}) {
 
   emitEvent("print_agent:status_change", getStatus());
 
-  // Heartbeat cada 20s para mantener viva la conexión a través de proxies/NAT
+  // Heartbeat cada 15s (muy por debajo del timeout de 60s de Nginx) con flush inmediato
   const heartbeat = setInterval(() => {
     try {
       agentEntry.lastSeen = new Date().toISOString();
       res.write(`: ping ${Date.now()}\n\n`);
+      res.flush?.();
     } catch (_) {
       cleanup();
     }
-  }, 20000);
+  }, 15000);
 
   let cleaned = false;
   const cleanup = () => {

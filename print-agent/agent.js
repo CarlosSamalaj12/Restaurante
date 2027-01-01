@@ -23,6 +23,7 @@ const STATUS_FILE = path.join(__dirname, "status.json");
 const LOG_FILE = path.join(__dirname, "agent.log");
 const WRITE_LOG_FILE = ARGS.has("--log");
 
+let logWriteCount = 0;
 function logLine(level, msg) {
   const line = `[${new Date().toLocaleTimeString()}] ${msg}`;
   if (level === "error") console.error(line);
@@ -31,6 +32,14 @@ function logLine(level, msg) {
 
   if (WRITE_LOG_FILE) {
     try {
+      logWriteCount++;
+      if (logWriteCount % 100 === 0 && fs.existsSync(LOG_FILE)) {
+        const stat = fs.statSync(LOG_FILE);
+        if (stat.size > 512 * 1024) {
+          const tail = fs.readFileSync(LOG_FILE, "utf8").slice(-65536);
+          fs.writeFileSync(LOG_FILE, `=== Log rotado ${new Date().toLocaleString()} ===\n` + tail, "utf8");
+        }
+      }
       fs.appendFileSync(LOG_FILE, line + "\n", "utf8");
     } catch (_) {}
   }
@@ -184,7 +193,7 @@ function startBridgeDaemon() {
     } catch (_) {}
   }
 
-  // ───────── 2. Bloqueo de instancia única ─────────
+  // ───────── 2. Bloqueo de instancia única (espera confirmación antes de conectar) ─────────
   const LOCK_PORT = Number(process.env.PRINT_AGENT_LOCK_PORT || 29199);
   const lockServer = net.createServer();
   lockServer.on("error", (err) => {
@@ -192,8 +201,8 @@ function startBridgeDaemon() {
       logLine("warn", "[SamaPos Impresora] Ya hay otro puente corriendo en este equipo.");
       process.exit(0);
     }
+    logLine("warn", `[SamaPos Impresora] Aviso lock local: ${err.message}`);
   });
-  lockServer.listen(LOCK_PORT, "127.0.0.1");
 
   writeStatusFile({
     connected: false,
@@ -343,11 +352,44 @@ function startBridgeDaemon() {
     }
   }
 
-  // ───────── 5. Conexión en tiempo real (SSE) con reconexión automática ─────────
+  // ───────── 5. Conexión en tiempo real (SSE) con reconexión única blindada ─────────
   let reconnectDelayMs = 3000;
   let activeReq = null;
+  let reconnectTimer = null;
+  let heartbeatWatchdog = null;
+  let connectionSeq = 0;
+  let isExiting = false;
+
+  const HEARTBEAT_WATCHDOG_MS = 50000; // VPS envía ping cada 15s; 50s detecta cortes silenciosos
+
+  function clearTimers() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (heartbeatWatchdog) {
+      clearTimeout(heartbeatWatchdog);
+      heartbeatWatchdog = null;
+    }
+  }
 
   function connectStream() {
+    if (isExiting) return;
+
+    clearTimers();
+
+    // Cerrar cualquier petición previa antes de abrir una nueva
+    if (activeReq) {
+      const prevReq = activeReq;
+      activeReq = null;
+      try {
+        prevReq.destroy();
+      } catch (_) {}
+    }
+
+    const seq = ++connectionSeq;
+    let closed = false;
+
     const qs = new URLSearchParams({
       secret: config.agentSecret,
       agentId: config.agentId,
@@ -363,12 +405,20 @@ function startBridgeDaemon() {
     let currentData = [];
 
     const scheduleReconnect = (reason) => {
+      // Guardia estricto: cada intento de conexión solo puede programar UNA reconexión
+      if (isExiting || closed || seq !== connectionSeq) return;
+      closed = true;
+
+      clearTimers();
+
       if (activeReq) {
-        try {
-          activeReq.destroy();
-        } catch (_) {}
+        const reqToClose = activeReq;
         activeReq = null;
+        try {
+          reqToClose.destroy();
+        } catch (_) {}
       }
+
       writeStatusFile({
         connected: false,
         serverUrl: config.serverUrl,
@@ -376,10 +426,23 @@ function startBridgeDaemon() {
         agentName: config.agentName,
         lastError: reason,
       });
-      const waitSec = Math.round(reconnectDelayMs / 1000);
-      logLine("warn", `[RECONEXION] ${reason}. Reintentando en ${waitSec}s...`);
-      setTimeout(connectStream, reconnectDelayMs);
+
+      const delay = reconnectDelayMs;
+      const waitSec = Math.round(delay / 1000);
       reconnectDelayMs = Math.min(reconnectDelayMs + 2000, 15000);
+      logLine("warn", `[RECONEXION] ${reason}. Reintentando en ${waitSec}s...`);
+
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        connectStream();
+      }, delay);
+    };
+
+    const resetWatchdog = () => {
+      if (heartbeatWatchdog) clearTimeout(heartbeatWatchdog);
+      heartbeatWatchdog = setTimeout(() => {
+        scheduleReconnect("Sin respuesta del servidor (heartbeat timeout)");
+      }, HEARTBEAT_WATCHDOG_MS);
     };
 
     const req = lib.request(
@@ -391,11 +454,18 @@ function startBridgeDaemon() {
         headers: {
           Accept: "text/event-stream",
           "Cache-Control": "no-cache",
+          "Accept-Encoding": "identity",
           "x-print-agent-secret": config.agentSecret,
         },
       },
       (res) => {
+        if (closed || seq !== connectionSeq) {
+          res.resume();
+          return;
+        }
+
         if (res.statusCode === 401 || res.statusCode === 403) {
+          res.resume();
           logLine("error", "[ERROR 401] Clave invalida o regenerada en el POS. Descarga de nuevo el ZIP.");
           scheduleReconnect("Clave rechazada por el servidor (401)");
           return;
@@ -408,9 +478,13 @@ function startBridgeDaemon() {
         }
 
         reconnectDelayMs = 3000;
+        resetWatchdog();
         res.setEncoding("utf8");
 
         res.on("data", (chunk) => {
+          if (closed || seq !== connectionSeq) return;
+          resetWatchdog();
+
           sseBuffer += chunk;
           const lines = sseBuffer.split(/\r?\n/);
           sseBuffer = lines.pop() || "";
@@ -432,6 +506,12 @@ function startBridgeDaemon() {
                 try {
                   const parsed = JSON.parse(raw);
                   if (currentEvent === "registered") {
+                    if (parsed.restaurantName) {
+                      config.restaurantName = String(parsed.restaurantName).trim();
+                    }
+                    if (parsed.agentInfo?.agentName) {
+                      config.agentName = String(parsed.agentInfo.agentName).trim();
+                    }
                     writeStatusFile({
                       connected: true,
                       serverUrl: config.serverUrl,
@@ -464,6 +544,7 @@ function startBridgeDaemon() {
         });
 
         res.on("end", () => scheduleReconnect("Conexion cerrada por el servidor"));
+        res.on("close", () => scheduleReconnect("Stream cerrado por el servidor"));
         res.on("error", (err) => scheduleReconnect(`Error en stream: ${err.message}`));
       }
     );
@@ -472,18 +553,20 @@ function startBridgeDaemon() {
       scheduleReconnect(`No se pudo conectar al VPS (${err.code || err.message})`);
     });
 
-    req.setTimeout(65000, () => {
-      scheduleReconnect("Sin respuesta del servidor (heartbeat timeout)");
-    });
-
+    resetWatchdog();
     activeReq = req;
     req.end();
   }
 
-  logLine("info", `[SamaPos Impresora] Conectando con ${config.serverUrl}...`);
-  connectStream();
+  lockServer.once("listening", () => {
+    logLine("info", `[SamaPos Impresora] Conectando con ${config.serverUrl}...`);
+    connectStream();
+  });
+  lockServer.listen(LOCK_PORT, "127.0.0.1");
 
   const handleExit = () => {
+    isExiting = true;
+    clearTimers();
     writeStatusFile({
       connected: false,
       serverUrl: config.serverUrl,

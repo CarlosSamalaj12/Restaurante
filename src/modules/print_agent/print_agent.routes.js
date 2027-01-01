@@ -38,13 +38,13 @@ router.get("/status", (_req, res) => {
 });
 
 // 2. Stream SSE en tiempo real para el puente ligero (0 dependencias)
-router.get("/stream", requireAgentSecret, (req, res) => {
+router.get("/stream", requireAgentSecret, (req, res, next) => {
   const meta = {
     agentId: req.query.agentId || req.headers["x-print-agent-id"],
     agentName: req.query.agentName || req.headers["x-print-agent-name"],
     platform: req.query.platform || req.headers["x-print-agent-platform"],
   };
-  printAgentService.registerSseAgent(req, res, meta);
+  Promise.resolve(printAgentService.registerSseAgent(req, res, meta)).catch(next);
 });
 
 // 3. Obtener trabajos pendientes (Respaldo HTTP / reconexión)

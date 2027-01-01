@@ -241,8 +241,21 @@ const io = new Server(server, {
 });
 initSocket(io);
 
-// Compresión HTTP automática Gzip/Deflate para reducir hasta 75% el tamaño de transferencia
-app.use(compression());
+// Compresión HTTP automática Gzip/Deflate (excluyendo streams SSE para evitar buffering de heartbeats)
+app.use(
+  compression({
+    filter: (req, res) => {
+      if (
+        req.path === "/api/print-agent/stream" ||
+        String(req.headers.accept || "").includes("text/event-stream") ||
+        String(res.getHeader("Content-Type") || "").includes("text/event-stream")
+      ) {
+        return false;
+      }
+      return compression.filter(req, res);
+    },
+  })
+);
 
 // Cabeceras de seguridad HTTP (defensa contra MIME-sniffing, clickjacking y XSS)
 app.use((req, res, next) => {
