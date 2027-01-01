@@ -17,6 +17,7 @@ import { ProductionCentersSection } from './ProductionCentersSection';
 import { TerminalsSection } from './TerminalsSection';
 import { PrintersDiagnosticSection } from './PrintersDiagnosticSection';
 import { RoutingMatrixSection } from './RoutingMatrixSection';
+import { HorizontalScrollTabs } from './HorizontalScrollTabs';
 
 export function InfrastructureSection({
   initialTab = 'centers',
@@ -144,7 +145,11 @@ export function InfrastructureSection({
         </div>
 
         {/* Horizontal Navigation Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1 pt-1 -mx-1 px-1 sm:mx-0 sm:px-0">
+        <HorizontalScrollTabs
+          innerClassName="flex items-center gap-1.5 pb-1 pt-1"
+          fadeFrom="from-white"
+          ariaLabel="Submódulos de infraestructura"
+        >
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeSubTab === tab.id;
@@ -170,7 +175,7 @@ export function InfrastructureSection({
               </button>
             );
           })}
-        </div>
+        </HorizontalScrollTabs>
       </div>
 
       {/* Sub-view Content Area */}

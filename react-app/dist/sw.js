@@ -1,5 +1,5 @@
 // Service Worker para SamaPos PWA
-const CACHE_NAME = 'samapos-pwa-v1.0.52-6e5f210-my7vkmf4';
+const CACHE_NAME = 'samapos-pwa-v1.0.53-d3bafa0b-myde00sm';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

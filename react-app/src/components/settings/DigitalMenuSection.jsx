@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { SettingsModal } from './SettingsModal';
+import { HorizontalScrollTabs } from './HorizontalScrollTabs';
 import {
   QrCode,
   Sparkles,
@@ -742,7 +743,12 @@ export function DigitalMenuSection({ authUser }) {
       </div>
 
       {/* Sub-navegación estilo Segmented Control */}
-      <div className="flex items-center gap-1.5 bg-slate-100/90 p-1.5 rounded-2xl border border-slate-200 overflow-x-auto scrollbar-none w-full sm:w-fit max-w-full">
+      <HorizontalScrollTabs
+        className="w-full sm:w-fit max-w-full bg-slate-100/90 rounded-2xl border border-slate-200 overflow-hidden"
+        innerClassName="flex items-center gap-1.5 p-1.5"
+        fadeFrom="from-slate-100"
+        ariaLabel="Pestañas de Menú Digital"
+      >
         <button
           onClick={() => setActiveTab('menus')}
           className={`px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition whitespace-nowrap shrink-0 cursor-pointer ${
@@ -805,7 +811,7 @@ export function DigitalMenuSection({ authUser }) {
             <span className="w-2 h-2 rounded-full bg-amber-500 inline-block ml-0.5" title="Hay platillos pendientes de traducir" />
           )}
         </button>
-      </div>
+      </HorizontalScrollTabs>
 
       {/* ─── PESTAÑA 1: LISTADO DE MENÚS Y THEMING ─── */}
       {activeTab === 'menus' && (
@@ -1211,7 +1217,12 @@ export function DigitalMenuSection({ authUser }) {
               {/* Controles de Búsqueda y Filtro de Fotos */}
               <div className="flex flex-col sm:flex-row items-center gap-3 pt-2 border-t border-slate-100">
                 {/* Filtros de foto: Todos / Sin Foto / Con Foto */}
-                <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs w-full sm:w-auto overflow-x-auto scrollbar-none">
+                <HorizontalScrollTabs
+                  className="bg-slate-100 rounded-xl border border-slate-200 text-xs w-full sm:w-auto overflow-hidden"
+                  innerClassName="flex items-center p-1"
+                  fadeFrom="from-slate-100"
+                  ariaLabel="Filtros de foto"
+                >
                   <button
                     type="button"
                     onClick={() => setDishPhotoFilter('all')}
@@ -1245,7 +1256,7 @@ export function DigitalMenuSection({ authUser }) {
                   >
                     ✓ Con Foto ({dishesWithPhotoCount})
                   </button>
-                </div>
+                </HorizontalScrollTabs>
 
                 {/* Selector de Categoría */}
                 <select
@@ -1552,7 +1563,12 @@ export function DigitalMenuSection({ authUser }) {
               {translationSubTab === 'products' && (
                 <div className="flex flex-wrap items-center gap-2 text-xs w-full lg:w-auto">
                   {/* Selector de Estado */}
-                  <div className="flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 overflow-x-auto scrollbar-none max-w-full">
+                  <HorizontalScrollTabs
+                    className="bg-slate-100 rounded-xl border border-slate-200 max-w-full overflow-hidden"
+                    innerClassName="flex items-center p-1"
+                    fadeFrom="from-slate-100"
+                    ariaLabel="Estado de traducciones"
+                  >
                     <button
                       type="button"
                       onClick={() => setTranslationStatusFilter('all')}
@@ -1580,7 +1596,7 @@ export function DigitalMenuSection({ authUser }) {
                     >
                       ✓ Traducidos
                     </button>
-                  </div>
+                  </HorizontalScrollTabs>
 
                   {/* Selector de Categoría */}
                   <select

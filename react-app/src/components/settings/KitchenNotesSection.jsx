@@ -3,6 +3,7 @@ import { m, AnimatePresence } from 'framer-motion';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
 import { SettingsModal } from './SettingsModal';
+import { HorizontalScrollTabs } from './HorizontalScrollTabs';
 import {
   ChefHat,
   Plus,
@@ -217,7 +218,11 @@ export function KitchenNotesSection({ notes = [], onReload }) {
         </div>
 
         {/* Filtros por Categoría */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-hide text-xs">
+        <HorizontalScrollTabs
+          innerClassName="flex items-center gap-1.5 pb-1 sm:pb-0 text-xs"
+          fadeFrom="from-white"
+          ariaLabel="Categorías de notas de cocina"
+        >
           <button
             type="button"
             onClick={() => setSelectedCategoryFilter('ALL')}
@@ -243,7 +248,7 @@ export function KitchenNotesSection({ notes = [], onReload }) {
               {cat}
             </button>
           ))}
-        </div>
+        </HorizontalScrollTabs>
       </div>
 
       {/* Lista de Observaciones */}

@@ -449,7 +449,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
   };
 
   const headerSteps = isEditing ? (
-    <div className="flex items-center gap-1.5 mt-3 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-none">
+    <div className="flex flex-wrap items-center gap-1.5 mt-3">
       {steps.map((s) => {
         const isCurrent = step === s.num;
         return (
@@ -457,7 +457,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
             key={s.num}
             type="button"
             onClick={() => setStep(s.num)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+            className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer ${
               isCurrent
                 ? 'bg-primary-600 text-white border-primary-600 shadow-xs'
                 : 'bg-slate-50 text-slate-600 border-slate-200/80 hover:bg-slate-100'
@@ -469,7 +469,7 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
       })}
     </div>
   ) : (
-    <div className="flex items-center gap-1 mt-3 overflow-x-auto pb-1 scrollbar-none">
+    <div className="flex flex-wrap items-center gap-y-2 gap-x-1 mt-3">
       {steps.map((s, idx) => {
         const isDone = step > s.num;
         const isCurrent = step === s.num;
@@ -491,12 +491,12 @@ function ProductWizardModal({ categories, editingProduct, productionCenters, pro
               {isDone ? <Check className="w-3 h-3" /> : s.num}
             </button>
             {idx < steps.length - 1 && (
-              <div className={`w-3 h-0.5 mx-0.5 ${isDone ? 'bg-emerald-500' : 'bg-gray-200'}`} />
+              <div className={`w-2.5 sm:w-3 h-0.5 mx-0.5 ${isDone ? 'bg-emerald-500' : 'bg-gray-200'}`} />
             )}
           </div>
         );
       })}
-      <span className="text-[11px] text-gray-500 ml-1.5 flex-shrink-0 font-medium">
+      <span className="text-[11px] text-gray-500 ml-1 flex-shrink-0 font-medium">
         Paso {step} de {steps.length}
       </span>
     </div>

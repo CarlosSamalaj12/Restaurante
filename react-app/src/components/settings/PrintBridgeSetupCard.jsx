@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
+import { HorizontalScrollTabs } from './HorizontalScrollTabs';
 import { ConfirmDialog } from '../ConfirmDialog';
 
 const OS_TABS = [
@@ -172,7 +173,12 @@ export function PrintBridgeSetupCard({ agentStatus, routingMode, onSwitchToAgent
 
       {/* Selector por Sistema Operativo */}
       <div className="space-y-4">
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-2xl border border-slate-200 overflow-x-auto scrollbar-none">
+        <HorizontalScrollTabs
+          className="bg-slate-100 rounded-2xl border border-slate-200 overflow-hidden"
+          innerClassName="flex items-center gap-1.5 p-1"
+          fadeFrom="from-slate-100"
+          ariaLabel="Sistema operativo para puente de impresión"
+        >
           {OS_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = selectedOs === tab.id;
@@ -192,7 +198,7 @@ export function PrintBridgeSetupCard({ agentStatus, routingMode, onSwitchToAgent
               </button>
             );
           })}
-        </div>
+        </HorizontalScrollTabs>
 
         {loadingSetup ? (
           <div className="py-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2">

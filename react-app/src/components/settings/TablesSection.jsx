@@ -260,13 +260,13 @@ function TableWizardModal({ editingTable = null, centers, onClose, onCreated }) 
       })();
 
   const stepper = isEditing ? (
-    <div className="flex items-center gap-1.5 mt-3 overflow-x-auto pb-1 scrollbar-none">
+    <div className="flex flex-wrap items-center gap-1.5 mt-3">
       {visibleSteps.map((s) => (
         <button
           key={s.num}
           type="button"
           onClick={() => setStep(s.num)}
-          className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+          className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer ${
             step === s.num
               ? 'bg-primary-600 text-white border-primary-600'
               : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
