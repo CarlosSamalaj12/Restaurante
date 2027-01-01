@@ -1,6 +1,11 @@
 import React, { useEffect, useCallback } from 'react';
 import { Printer, Share2, X, Check, Copy } from 'lucide-react';
 import { useToast } from '../hooks/useToast';
+import {
+  buildReceiptLogoHtml,
+  buildThermalPrintTriggerScript,
+  sanitizeThermalText,
+} from '../utils/thermalPrintHelper';
 
 /**
  * Formatea valores numéricos a moneda Q con 2 decimales.
@@ -17,7 +22,11 @@ export function formatTimeOnly(dateStr) {
   if (!dateStr) return '';
   try {
     const d = new Date(dateStr);
-    return d.toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit', hour12: true });
+    if (Number.isNaN(d.getTime())) return '';
+    return d
+      .toLocaleTimeString('es-GT', { hour: '2-digit', minute: '2-digit', hour12: true })
+      .replace(/\s*a\.\s*m\.?/i, ' AM')
+      .replace(/\s*p\.\s*m\.?/i, ' PM');
   } catch (_) {
     return '';
   }
@@ -92,10 +101,10 @@ export function generateShiftTicketHtml({
       detailedChecksHtml += `
         <div style="margin-top:3px;page-break-inside:avoid;break-inside:avoid;">
           <div class="method-banner">
-            <span>${methodIndex}. ${m.label.toUpperCase()} (${paymentsForMethod.length} CHK • ${pct}%)</span>
-            <span>Q${totalForMethod.toFixed(2)}</span>
+            <span class="row-left">${methodIndex}. ${m.label.toUpperCase()} (${paymentsForMethod.length} CHK • ${pct}%)</span>
+            <span class="row-right">Q${totalForMethod.toFixed(2)}</span>
           </div>
-          <div class="ascii-sep">------------------------------------------</div>
+          <div class="sep-dashed"></div>
           <div style="padding:1px 0;">
             ${paymentsForMethod.length > 0 ? paymentsForMethod.map((p, pIdx) => {
               const timeStr = p.payment_time ? formatTimeOnly(p.payment_time) : (p.closed_at ? formatTimeOnly(p.closed_at) : '');
@@ -110,18 +119,18 @@ export function generateShiftTicketHtml({
               }
               const isLast = pIdx === paymentsForMethod.length - 1;
               return `
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;font-size:11px;padding:1px 0;color:#000;">
-                  <span style="font-weight:700;">
+                <div class="chk-row">
+                  <span class="row-left bold">
                     ${checkNum}${timeStr ? ` ${timeStr}` : ''}${extraMeta}
                   </span>
-                  <span style="font-weight:900;white-space:nowrap;margin-left:4px;">Q${Number(p.amount).toFixed(2)}</span>
+                  <span class="row-right bold">Q${Number(p.amount).toFixed(2)}</span>
                 </div>
-                ${!isLast ? '<div class="ascii-sep" style="font-size:10px;margin:1px 0;">------------------------------------------</div>' : ''}
+                ${!isLast ? '<div class="sep-dotted"></div>' : ''}
               `;
             }).join('') : `
-              <div style="display:flex;justify-content:space-between;font-size:11px;padding:1px 0;color:#000;">
-                <span>Total transacciones ${m.label}</span>
-                <span style="font-weight:900;">Q${totalForMethod.toFixed(2)}</span>
+              <div class="chk-row">
+                <span class="row-left">Total transacciones ${m.label}</span>
+                <span class="row-right bold">Q${totalForMethod.toFixed(2)}</span>
               </div>
             `}
           </div>
@@ -136,7 +145,11 @@ export function generateShiftTicketHtml({
   const discounts = Number(shiftData.discountsTotal || 0);
   const tips = Number(shiftData.tipsTotal || 0);
 
-  const footerText = businessProfile?.shift_receipt_footer || '💡 Arqueo parcial completado: Todos los cheques han sido consolidados según las formas de pago configuradas en el turno actual.';
+  const footerText = sanitizeThermalText(
+    businessProfile?.shift_receipt_footer ||
+      'Arqueo parcial completado: Todos los cheques han sido consolidados según las formas de pago configuradas en el turno actual.'
+  );
+  const logoHtml = buildReceiptLogoHtml(receiptLogo);
 
   return `
     <!DOCTYPE html>
@@ -152,11 +165,9 @@ export function generateShiftTicketHtml({
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
           color: #000 !important;
-          page-break-inside: avoid !important;
-          break-inside: avoid !important;
         }
         @page {
-          size: 80mm auto;
+          size: auto;
           margin: 0;
         }
         html, body {
@@ -169,7 +180,7 @@ export function generateShiftTicketHtml({
         }
         body {
           font-family: 'Consolas', 'Lucida Console', Monaco, monospace !important;
-          font-size: 11px;
+          font-size: 10.5px;
           font-weight: 700;
           line-height: 1.25;
           -webkit-font-smoothing: antialiased !important;
@@ -177,72 +188,86 @@ export function generateShiftTicketHtml({
           text-rendering: geometricPrecision !important;
         }
         .ticket-wrapper {
-          width: 72mm;
+          width: 100%;
+          max-width: 68mm;
           margin: 0 auto;
-          padding: 2mm 2mm;
-          page-break-inside: avoid !important;
-          break-inside: avoid !important;
-          page-break-before: avoid !important;
-          break-before: avoid !important;
-          page-break-after: avoid !important;
-          break-after: avoid !important;
+          padding: 1.5mm 3mm 2mm 1mm;
         }
         .center { text-align: center; }
         .bold { font-weight: 900; }
-        .logo-box { text-align: center; margin-bottom: 2px; }
-        .logo-box img { max-width: 120px; max-height: 45px; object-fit: contain; filter: grayscale(100%) contrast(300%); }
-        .subtitle { font-size: 11px; font-weight: 700; color: #000 !important; text-transform: uppercase; }
-        .main-title { font-size: 18px; font-weight: 900; text-transform: uppercase; margin: 1px 0; color: #000 !important; line-height: 1.15; }
-        .branch-info { font-size: 11px; color: #000 !important; font-weight: 700; }
-        .tax-info { font-size: 11px; font-weight: 700; color: #000 !important; }
-        
-        .ascii-sep {
-          overflow: hidden;
-          white-space: nowrap;
-          font-family: 'Consolas', 'Lucida Console', Monaco, monospace !important;
-          font-size: 11px;
-          font-weight: 900;
-          line-height: 1.1;
-          text-align: center;
+        .logo-box { text-align: center; margin-bottom: 3px; }
+        .logo-box img { max-width: 115px; max-height: 44px; object-fit: contain; filter: grayscale(100%) contrast(300%); }
+        .subtitle { font-size: 10.5px; font-weight: 700; color: #000 !important; text-transform: uppercase; }
+        .main-title { font-size: 16px; font-weight: 900; text-transform: uppercase; margin: 1px 0; color: #000 !important; line-height: 1.15; }
+        .branch-info { font-size: 10px; color: #000 !important; font-weight: 700; }
+        .tax-info { font-size: 10px; font-weight: 700; color: #000 !important; }
+
+        .sep-double {
+          width: 100%;
+          border-top: 2px double #000;
+          margin: 3px 0;
+        }
+        .sep-dashed {
+          width: 100%;
+          border-top: 1px dashed #000;
           margin: 2px 0;
-          color: #000 !important;
-          letter-spacing: -0.5px;
+        }
+        .sep-dotted {
+          width: 100%;
+          border-top: 1px dotted #000;
+          margin: 1.5px 0;
+        }
+
+        .row-left {
+          flex: 1 1 auto;
+          min-width: 0;
+          padding-right: 6px;
+          word-break: break-word;
+        }
+        .row-right {
+          flex: 0 0 auto;
+          text-align: right;
+          white-space: nowrap;
+          font-variant-numeric: tabular-nums;
         }
 
         .doc-banner {
           background-color: #fff !important;
           color: #000 !important;
           text-align: center;
-          padding: 3px 2px;
+          padding: 3px 3px;
           margin: 2px 0 1px 0;
-          border: 2px solid #000 !important;
+          border: 1.5px solid #000 !important;
         }
         .doc-banner .title {
-          font-size: 14px;
+          font-size: 12.5px;
           font-weight: 900;
           text-transform: uppercase;
           color: #000 !important;
         }
         .doc-subnotice {
           text-align: center;
-          font-size: 10px;
+          font-size: 9px;
           font-weight: 700;
           padding: 1px 0;
           margin-bottom: 2px;
           color: #000 !important;
+          word-break: break-word;
         }
 
         .meta-box {
           border: 1.5px solid #000;
           padding: 3px 4px;
           margin: 2px 0;
-          font-size: 11px;
+          font-size: 10px;
           font-weight: 700;
           color: #000 !important;
         }
         .meta-row {
           display: flex;
           justify-content: space-between;
+          align-items: flex-start;
+          gap: 6px;
           padding: 1px 0;
           color: #000 !important;
         }
@@ -255,7 +280,7 @@ export function generateShiftTicketHtml({
         }
         .section-title {
           font-weight: 900;
-          font-size: 13px;
+          font-size: 11.5px;
           text-transform: uppercase;
           text-align: center;
           border-bottom: 1.5px solid #000;
@@ -267,13 +292,15 @@ export function generateShiftTicketHtml({
         .row {
           display: flex;
           justify-content: space-between;
+          align-items: flex-start;
+          gap: 6px;
           padding: 1px 0;
-          font-size: 11px;
+          font-size: 10.5px;
           font-weight: 700;
           color: #000 !important;
         }
         .row.highlight {
-          font-size: 13px;
+          font-size: 12px;
           font-weight: 900;
           border-top: 1.5px solid #000;
           border-bottom: 1.5px solid #000;
@@ -284,23 +311,32 @@ export function generateShiftTicketHtml({
 
         .method-banner {
           font-weight: 900;
-          font-size: 12px;
+          font-size: 10.5px;
           background-color: #fff !important;
           color: #000 !important;
-          padding: 2px 2px;
+          padding: 2px 1px;
           display: flex;
           justify-content: space-between;
+          align-items: flex-start;
+          gap: 6px;
           text-transform: uppercase;
           border-top: 1.5px solid #000;
           border-bottom: 1.5px solid #000;
+        }
+        .chk-row {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-start;
+          gap: 6px;
+          font-size: 10.5px;
+          padding: 1.5px 0;
+          color: #000 !important;
         }
 
         .totals-group {
           margin-top: 3px;
           page-break-inside: avoid !important;
           break-inside: avoid !important;
-          page-break-before: avoid !important;
-          break-before: avoid !important;
         }
 
         .grand-banner {
@@ -309,54 +345,62 @@ export function generateShiftTicketHtml({
           display: flex;
           justify-content: space-between;
           align-items: center;
+          gap: 6px;
           padding: 3px 4px;
-          border: 2px solid #000 !important;
+          border: 1.5px solid #000 !important;
         }
         .grand-banner .label-col {
           display: flex;
           flex-direction: column;
+          min-width: 0;
         }
         .grand-banner .small-label {
-          font-size: 9px;
+          font-size: 8.5px;
           font-weight: 900;
           color: #000 !important;
           text-transform: uppercase;
         }
         .grand-banner .big-label {
-          font-size: 14px;
+          font-size: 12.5px;
           font-weight: 900;
           color: #000 !important;
         }
         .grand-banner .amount {
-          font-size: 16px;
+          font-size: 14.5px;
           font-weight: 900;
           color: #000 !important;
+          white-space: nowrap;
+          flex-shrink: 0;
+          font-variant-numeric: tabular-nums;
         }
 
         .stats-box {
           border-top: 1.5px solid #000;
           border-bottom: 1.5px solid #000;
-          padding: 3px 2px;
+          padding: 3px 1px;
           margin-top: 2px;
-          font-size: 12px;
+          font-size: 11px;
           color: #000 !important;
         }
         .stat-row {
           display: flex;
           justify-content: space-between;
+          align-items: flex-start;
+          gap: 6px;
           padding: 1px 0;
           font-weight: 900;
           color: #000 !important;
         }
 
         .footer-note {
-          font-size: 10px;
+          font-size: 9.5px;
           line-height: 1.3;
           margin-top: 3px;
           text-align: center;
           color: #000 !important;
           font-weight: 700;
           padding: 2px 1px 0 1px;
+          word-break: break-word;
         }
 
         @media print {
@@ -365,8 +409,6 @@ export function generateShiftTicketHtml({
             print-color-adjust: exact !important;
             color: #000 !important;
             border-color: #000 !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
           }
           html, body {
             width: 100% !important;
@@ -379,27 +421,19 @@ export function generateShiftTicketHtml({
             text-rendering: geometricPrecision !important;
           }
           .ticket-wrapper {
-            width: 72mm !important;
-            margin: 0 auto !important;
-            padding: 1mm 2mm !important;
-            page-break-inside: avoid !important;
-            break-inside: avoid !important;
+            width: 100% !important;
+            max-width: 68mm !important;
+            margin: 0 !important;
+            padding: 1mm 3mm 2mm 1mm !important;
           }
           .totals-group {
             page-break-inside: avoid !important;
             break-inside: avoid !important;
-            page-break-before: avoid !important;
-            break-before: avoid !important;
           }
-          .doc-banner {
+          .doc-banner, .grand-banner {
             background-color: #fff !important;
             color: #000 !important;
-            border: 2px solid #000 !important;
-          }
-          .grand-banner {
-            background-color: #fff !important;
-            color: #000 !important;
-            border: 2px solid #000 !important;
+            border: 1.5px solid #000 !important;
           }
           .method-banner {
             background-color: #fff !important;
@@ -409,7 +443,7 @@ export function generateShiftTicketHtml({
           }
           @page {
             margin: 0;
-            size: 80mm auto;
+            size: auto;
           }
         }
       </style>
@@ -418,18 +452,14 @@ export function generateShiftTicketHtml({
       <div class="ticket-wrapper">
         <!-- 1. ENCABEZADO -->
         <div class="center">
-          ${receiptLogo ? `
-            <div class="logo-box">
-              <img src="${receiptLogo}" alt="Logo" />
-            </div>
-          ` : ''}
+          ${logoHtml}
           <div class="subtitle">${subtitle}</div>
           <div class="main-title">${restaurantName}</div>
           <div class="branch-info">${centerName} • ${address}</div>
           <div class="tax-info">NIT: ${nit} • Tel: ${phone}</div>
         </div>
 
-        <div class="ascii-sep">==========================================</div>
+        <div class="sep-double"></div>
 
         <!-- 2. FRANJA CORTE -->
         <div class="doc-banner">
@@ -439,44 +469,57 @@ export function generateShiftTicketHtml({
 
         <!-- 3. METADATOS DEL TURNO -->
         <div class="meta-box">
-          <div class="meta-row"><span>TURNO: #TRN-${String(shiftId).padStart(4, '0')}</span><span class="bold">CAJERO: ${cashierName}</span></div>
-          <div class="meta-row"><span>TERMINAL: #${terminalInfo.code || 'POS-01'}</span><span>APERTURA: ${openedStr}</span></div>
-          <div class="meta-row"><span>${isZ ? 'CIERRE TURNO:' : 'HORA IMPRESIÓN:'}</span><span class="bold">${printTimeStr}</span></div>
+          <div class="meta-row">
+            <span class="row-left">TURNO: #TRN-${String(shiftId).padStart(4, '0')}</span>
+            <span class="row-right bold">#${terminalInfo.code || 'POS-01'}</span>
+          </div>
+          <div class="meta-row">
+            <span class="row-left">CAJERO:</span>
+            <span class="row-right bold">${cashierName}</span>
+          </div>
+          <div class="meta-row">
+            <span class="row-left">APERTURA:</span>
+            <span class="row-right">${openedStr}</span>
+          </div>
+          <div class="meta-row">
+            <span class="row-left">${isZ ? 'CIERRE TURNO:' : 'HORA IMPRESIÓN:'}</span>
+            <span class="row-right bold">${printTimeStr}</span>
+          </div>
         </div>
 
-        <div class="ascii-sep">==========================================</div>
+        <div class="sep-double"></div>
 
         <!-- 4. ARQUEO DE EFECTIVO EN CAJA -->
         <div class="section-box">
           <div class="section-title">ARQUEO DE EFECTIVO EN CAJA</div>
-          <div class="row"><span>Fondo Inicial (Base):</span><span class="bold">Q${openingCash.toFixed(2)}</span></div>
-          <div class="row"><span>(+) Ventas Efectivo:</span><span class="bold">+Q${cashSales.toFixed(2)}</span></div>
-          <div class="row"><span>(-) Retiros Caja Chica:</span><span class="bold">-Q${expenses.toFixed(2)}</span></div>
+          <div class="row"><span class="row-left">Fondo Inicial (Base):</span><span class="row-right bold">Q${openingCash.toFixed(2)}</span></div>
+          <div class="row"><span class="row-left">(+) Ventas Efectivo:</span><span class="row-right bold">+Q${cashSales.toFixed(2)}</span></div>
+          <div class="row"><span class="row-left">(-) Retiros Caja Chica:</span><span class="row-right bold">-Q${expenses.toFixed(2)}</span></div>
           <div class="row highlight">
-            <span>EFECTIVO ESPERADO:</span>
-            <span>Q${expectedCash.toFixed(2)}</span>
+            <span class="row-left">EFECTIVO ESPERADO:</span>
+            <span class="row-right">Q${expectedCash.toFixed(2)}</span>
           </div>
           <div class="row" style="padding-top:1px;">
-            <span>Efectivo Contado (Físico):</span>
-            <span class="bold">Q${closingCash.toFixed(2)}</span>
+            <span class="row-left">Efectivo Contado (Físico):</span>
+            <span class="row-right bold">Q${closingCash.toFixed(2)}</span>
           </div>
           <div class="row" style="padding-top:1px;">
-            <span>Diferencia:</span>
-            <span class="bold">${diff > 0 ? '+' : ''}Q${diff.toFixed(2)} ${diffLabel}</span>
+            <span class="row-left">Diferencia:</span>
+            <span class="row-right bold">${diff > 0 ? '+' : ''}Q${diff.toFixed(2)} ${diffLabel}</span>
           </div>
         </div>
 
-        <div class="ascii-sep">==========================================</div>
+        <div class="sep-double"></div>
 
         <!-- 5. DETALLE DE CHEQUES POR FORMA DE PAGO -->
         <div style="margin-top:2px;">
-          <div class="bold center" style="font-size:13px;text-transform:uppercase;color:#000;">
+          <div class="bold center" style="font-size:11.5px;text-transform:uppercase;color:#000;margin-bottom:2px;">
             DETALLE DE CHEQUES POR FORMA DE PAGO
           </div>
           ${detailedChecksHtml || '<div style="text-align:center;padding:4px 0;font-weight:bold;color:#000;">Sin transacciones registradas</div>'}
         </div>
 
-        <div class="ascii-sep">==========================================</div>
+        <div class="sep-double"></div>
 
         <!-- 6. TOTALES Y MÉTRICAS OPERATIVAS (UNIFICADOS) -->
         <div class="totals-group">
@@ -490,28 +533,28 @@ export function generateShiftTicketHtml({
 
           <div class="stats-box">
             <div class="stat-row">
-              <span>TOTAL CUENTAS:</span>
-              <span class="bold">${accountsCount}</span>
+              <span class="row-left">TOTAL CUENTAS:</span>
+              <span class="row-right bold">${accountsCount}</span>
             </div>
             <div class="stat-row">
-              <span>TICKET PROMEDIO:</span>
-              <span class="bold">Q${avgTicket.toFixed(2)}</span>
+              <span class="row-left">TICKET PROMEDIO:</span>
+              <span class="row-right bold">Q${avgTicket.toFixed(2)}</span>
             </div>
             ${discounts > 0 ? `
             <div class="stat-row">
-              <span>DESCUENTOS APLICADOS:</span>
-              <span class="bold">-Q${discounts.toFixed(2)}</span>
+              <span class="row-left">DESCUENTOS APLICADOS:</span>
+              <span class="row-right bold">-Q${discounts.toFixed(2)}</span>
             </div>
             ` : ''}
             ${tips > 0 ? `
             <div class="stat-row">
-              <span>PROPINAS RECIBIDAS:</span>
-              <span class="bold">+Q${tips.toFixed(2)}</span>
+              <span class="row-left">PROPINAS RECIBIDAS:</span>
+              <span class="row-right bold">+Q${tips.toFixed(2)}</span>
             </div>
             ` : ''}
           </div>
 
-          <div class="ascii-sep">------------------------------------------</div>
+          <div class="sep-dashed"></div>
 
           <div class="footer-note">
             ${footerText}
@@ -519,21 +562,7 @@ export function generateShiftTicketHtml({
         </div>
       </div>
 
-      <script>
-        window.onload = function() {
-          if (!window.__shiftPrinted) {
-            window.__shiftPrinted = true;
-            try {
-              window.print();
-            } catch (err) {}
-            if (window.self === window.top) {
-              setTimeout(function() {
-                try { window.close(); } catch (err) {}
-              }, 400);
-            }
-          }
-        };
-      <\/script>
+      ${buildThermalPrintTriggerScript('__shiftPrinted')}
     </body>
     </html>
   `;
@@ -568,7 +597,7 @@ export function printShiftTicket(params) {
     iframeDoc.write(html);
     iframeDoc.close();
 
-    // Respaldo de ejecución en caso de que onload no se dispare en ciertos navegadores
+    // Respaldo de ejecución tras esperar la carga del logo (máx. 2s)
     setTimeout(() => {
       try {
         if (iframe.contentWindow && !iframe.contentWindow.__shiftPrinted) {
@@ -582,8 +611,8 @@ export function printShiftTicket(params) {
           const el = document.getElementById(iframeId);
           if (el) el.remove();
         } catch (_) {}
-      }, 3500);
-    }, 300);
+      }, 5000);
+    }, 2000);
 
     return;
   } catch (err) {
@@ -795,7 +824,8 @@ export function ShiftTicketModal({
                 <div className="mb-2 flex justify-center">
                   <img
                     src={receiptLogo}
-                    alt="Logo"
+                    alt=""
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
                     className="max-h-14 max-w-[150px] object-contain grayscale contrast-200"
                   />
                 </div>

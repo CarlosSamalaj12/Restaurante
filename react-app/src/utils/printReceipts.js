@@ -2,6 +2,12 @@
  * Utilidades de impresión térmica para Cuentas, Precuentas y Comprobantes
  */
 
+import {
+  buildReceiptLogoHtml,
+  buildThermalPrintTriggerScript,
+  sanitizeThermalText,
+} from './thermalPrintHelper';
+
 export function printPrecheckThermal({ account, items = [], totals = {}, businessProfile = {} }) {
   const subtitle = businessProfile?.business_subtitle || 'POS RESTAURANTE & BAR';
   const restaurantName = businessProfile?.restaurant_name || account.center_name || 'RESTAURANTE';
@@ -9,7 +15,8 @@ export function printPrecheckThermal({ account, items = [], totals = {}, busines
   const nit = businessProfile?.tax_id || businessProfile?.nit || '8492048-2';
   const phone = businessProfile?.phone || '(502) 2345-6789';
   const receiptLogo = businessProfile?.receipt_logo_url || null;
-  const footerText = businessProfile?.receipt_footer || '¡Gracias por su preferencia!';
+  const logoHtml = buildReceiptLogoHtml(receiptLogo);
+  const footerText = sanitizeThermalText(businessProfile?.receipt_footer || '¡Gracias por su preferencia!');
 
   const checkNumber = account.check_number || `CHK-${String(account.id || '').padStart(4, '0')}`;
   const tableName = account.table_code ? `Mesa ${account.table_code}` : (account.table_name || 'Mostrador / Barra');
@@ -41,12 +48,13 @@ export function printPrecheckThermal({ account, items = [], totals = {}, busines
         }
         body {
           font-family: 'Courier New', Courier, 'Lucida Console', Monaco, monospace !important;
-          width: 78mm;
+          width: 100%;
+          max-width: 68mm;
           margin: 0 auto;
-          padding: 4px 2px;
+          padding: 1.5mm 3mm 2mm 1mm;
           color: #000 !important;
           background: #fff !important;
-          font-size: 11px;
+          font-size: 10.5px;
           line-height: 1.3;
           -webkit-font-smoothing: none !important;
           -moz-osx-font-smoothing: grayscale !important;
@@ -95,17 +103,23 @@ export function printPrecheckThermal({ account, items = [], totals = {}, busines
           font-weight: bold;
           color: #000 !important;
         }
-        .meta-row { display: flex; justify-content: space-between; padding: 1px 0; color: #000 !important; }
+        .meta-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; padding: 1px 0; color: #000 !important; }
+        .meta-row span:first-child { flex: 1 1 auto; min-width: 0; }
+        .meta-row span:last-child { flex: 0 0 auto; text-align: right; white-space: nowrap; }
 
-        .items-table { width: 100%; border-collapse: collapse; margin: 5px 0; font-size: 11px; color: #000 !important; }
-        .items-table th { border-bottom: 1.5px solid #000; padding: 2px 0; font-size: 10px; font-weight: 900; text-transform: uppercase; color: #000 !important; }
-        .items-table td { padding: 2.5px 0; border-bottom: 1px dotted #000; color: #000 !important; font-weight: 700; }
+        .items-table { width: 100%; border-collapse: collapse; margin: 5px 0; font-size: 10.5px; color: #000 !important; }
+        .items-table th { border-bottom: 1.5px solid #000; padding: 2px 0; font-size: 9.5px; font-weight: 900; text-transform: uppercase; color: #000 !important; }
+        .items-table td { padding: 2.5px 0; border-bottom: 1px dotted #000; color: #000 !important; font-weight: 700; vertical-align: top; }
+        .items-table td:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; padding-left: 4px; }
 
-        .tot-row { display: flex; justify-content: space-between; padding: 1.5px 0; font-size: 11px; font-weight: 700; color: #000 !important; }
+        .tot-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; padding: 1.5px 0; font-size: 10.5px; font-weight: 700; color: #000 !important; }
+        .tot-row span:last-child { flex-shrink: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
         .grand-total {
           display: flex;
           justify-content: space-between;
-          font-size: 14px;
+          align-items: center;
+          gap: 6px;
+          font-size: 13.5px;
           font-weight: 900;
           border-top: 2px solid #000;
           border-bottom: 2px solid #000;
@@ -113,6 +127,7 @@ export function printPrecheckThermal({ account, items = [], totals = {}, busines
           margin: 4px 0;
           color: #000 !important;
         }
+        .grand-total span:last-child { flex-shrink: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 
         .footer-note {
           font-size: 10px;
@@ -134,8 +149,9 @@ export function printPrecheckThermal({ account, items = [], totals = {}, busines
           }
           body {
             width: 100% !important;
+            max-width: 68mm !important;
             margin: 0 !important;
-            padding: 0 !important;
+            padding: 1mm 3mm 2mm 1mm !important;
             background: #fff !important;
             font-family: 'Courier New', Courier, 'Lucida Console', Monaco, monospace !important;
             -webkit-font-smoothing: none !important;
@@ -152,11 +168,7 @@ export function printPrecheckThermal({ account, items = [], totals = {}, busines
     </head>
     <body>
       <div class="center">
-        ${receiptLogo ? `
-          <div class="logo-box">
-            <img src="${receiptLogo}" alt="Logo" />
-          </div>
-        ` : ''}
+        ${logoHtml}
         <div class="subtitle">${subtitle}</div>
         <div class="main-title">${restaurantName}</div>
         <div class="branch-info">${address}</div>
@@ -219,21 +231,7 @@ export function printPrecheckThermal({ account, items = [], totals = {}, busines
         ${footerText}
       </div>
 
-      <script>
-        window.onload = function() {
-          if (!window.__precheckPrinted) {
-            window.__precheckPrinted = true;
-            try {
-              window.print();
-            } catch (err) {}
-            if (window.self === window.top) {
-              setTimeout(function() {
-                try { window.close(); } catch (err) {}
-              }, 400);
-            }
-          }
-        };
-      <\/script>
+      ${buildThermalPrintTriggerScript('__precheckPrinted')}
     </body>
     </html>
   `;
@@ -273,8 +271,8 @@ export function printPrecheckThermal({ account, items = [], totals = {}, busines
           const el = document.getElementById(iframeId);
           if (el) el.remove();
         } catch (_) {}
-      }, 3500);
-    }, 300);
+      }, 5000);
+    }, 2000);
 
     return;
   } catch (err) {

@@ -12,6 +12,11 @@ import {
 import { m, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../hooks/useAuth';
 import { ShiftTicketModal, printShiftTicket } from '../components/ShiftTicketModal';
+import {
+  buildReceiptLogoHtml,
+  buildThermalPrintTriggerScript,
+  sanitizeThermalText,
+} from '../utils/thermalPrintHelper';
 
 // Icono minimalista de libreta de comandas de mesero (sin signo de moneda/dólar)
 function NotebookMinimalIcon({ className = "w-5 h-5", ...props }) {
@@ -359,7 +364,8 @@ export function ReprintPage({ onBack, onSelectAccount }) {
     const phone = businessProfile?.phone || '2333-8800';
     const address = businessProfile?.address || centerObj?.name || 'Ciudad de Guatemala';
     const receiptLogo = businessProfile?.receipt_logo_url || null;
-    const footerText = businessProfile?.receipt_footer || '¡Gracias por su visita!';
+    const logoHtml = buildReceiptLogoHtml(receiptLogo);
+    const footerText = sanitizeThermalText(businessProfile?.receipt_footer || '¡Gracias por su visita!');
     const now = new Date().toLocaleString('es-GT');
     const isPaid = account.status === 'paid';
     const docTitle = isPaid ? '*** CUENTA FINAL / PAGADA ***' : '*** PRE-CUENTA / ESTADO ***';
@@ -389,12 +395,13 @@ export function ReprintPage({ onBack, onSelectAccount }) {
           }
           body {
             font-family: 'Courier New', Courier, 'Lucida Console', Monaco, monospace !important;
-            width: 78mm;
+            width: 100%;
+            max-width: 68mm;
             margin: 0 auto;
-            padding: 4px 2px;
+            padding: 1.5mm 3mm 2mm 1mm;
             color: #000 !important;
             background: #fff !important;
-            font-size: 11px;
+            font-size: 10.5px;
             line-height: 1.3;
             -webkit-font-smoothing: none !important;
             -moz-osx-font-smoothing: grayscale !important;
@@ -412,13 +419,17 @@ export function ReprintPage({ onBack, onSelectAccount }) {
           .sub { font-size: 10px; margin-top: 1px; font-weight: bold; color: #000 !important; }
           .doc-type { font-size: 11px; font-weight: 900; margin: 4px 0 2px 0; letter-spacing: 0; color: #000 !important; }
           .meta { font-size: 10.5px; margin-bottom: 5px; padding-bottom: 4px; border-bottom: 1.5px dashed #000; line-height: 1.35; color: #000 !important; font-weight: bold; }
-          .meta-row { display: flex; justify-content: space-between; padding: 1px 0; color: #000 !important; }
+          .meta-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; padding: 1px 0; color: #000 !important; }
+          .meta-row span:first-child { flex: 1 1 auto; min-width: 0; }
+          .meta-row span:last-child { flex: 0 0 auto; text-align: right; white-space: nowrap; }
           .table-items { width: 100%; border-collapse: collapse; margin-top: 4px; color: #000 !important; }
-          .table-items th { font-size: 10px; border-bottom: 1.5px solid #000; padding: 2px 0; text-transform: uppercase; font-weight: 900; color: #000 !important; }
-          .table-items td { font-size: 11px; padding: 2.5px 0; border-bottom: 1px dotted #000; color: #000 !important; font-weight: 700; }
-          .totals { margin-top: 5px; border-top: 1.5px solid #000; padding-top: 3px; font-size: 11px; color: #000 !important; }
-          .tot-row { display: flex; justify-content: space-between; padding: 1.5px 0; font-weight: 700; color: #000 !important; }
-          .grand { font-size: 14px; font-weight: 900; border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 3px 0; margin-top: 3px; color: #000 !important; }
+          .table-items th { font-size: 9.5px; border-bottom: 1.5px solid #000; padding: 2px 0; text-transform: uppercase; font-weight: 900; color: #000 !important; }
+          .table-items td { font-size: 10.5px; padding: 2.5px 0; border-bottom: 1px dotted #000; color: #000 !important; font-weight: 700; vertical-align: top; }
+          .table-items td:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; padding-left: 4px; }
+          .totals { margin-top: 5px; border-top: 1.5px solid #000; padding-top: 3px; font-size: 10.5px; color: #000 !important; }
+          .tot-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; padding: 1.5px 0; font-weight: 700; color: #000 !important; }
+          .tot-row span:last-child { flex-shrink: 0; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+          .grand { font-size: 13.5px; font-weight: 900; border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 3px 0; margin-top: 3px; color: #000 !important; }
           .watermark { text-align: center; font-weight: 900; font-size: 11px; margin-top: 6px; padding: 3px 0; border: 1.5px dashed #000; text-transform: uppercase; color: #000 !important; }
           .footer { text-align: center; font-size: 10px; margin-top: 10px; border-top: 1.5px dashed #000; padding-top: 4px; line-height: 1.3; font-weight: 700; color: #000 !important; }
           @media print {
@@ -430,8 +441,9 @@ export function ReprintPage({ onBack, onSelectAccount }) {
             }
             body {
               width: 100% !important;
+              max-width: 68mm !important;
               margin: 0 !important;
-              padding: 0 !important;
+              padding: 1mm 3mm 2mm 1mm !important;
               background: #fff !important;
               font-family: 'Courier New', Courier, 'Lucida Console', Monaco, monospace !important;
               -webkit-font-smoothing: none !important;
@@ -446,11 +458,7 @@ export function ReprintPage({ onBack, onSelectAccount }) {
       </head>
       <body>
         <div class="header">
-          ${receiptLogo ? `
-            <div class="logo-box">
-              <img src="${receiptLogo}" alt="Logo" />
-            </div>
-          ` : ''}
+          ${logoHtml}
           <div class="sub-giro">${subtitle}</div>
           <div class="title">${restaurantName}</div>
           <div class="sub">NIT: ${nit} • PBX: ${phone}</div>
@@ -515,10 +523,7 @@ export function ReprintPage({ onBack, onSelectAccount }) {
           <div>${footerText}</div>
           <div style="font-size:8px;margin-top:2px;">SamaPos • Control de Restaurante • Reimpreso: ${now}</div>
         </div>
-        <script>
-          window.print();
-          window.close();
-        <\/script>
+        ${buildThermalPrintTriggerScript('__reprintTicketPrinted')}
       </body>
       </html>
     `);
@@ -648,12 +653,12 @@ export function ReprintPage({ onBack, onSelectAccount }) {
         <title>Comanda Cocina - #${account.check_number}</title>
         <style>
           * { box-sizing: border-box; margin: 0; padding: 0; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          body { font-family: monospace; width: 78mm; margin: 0 auto; padding: 4px; font-size: 12px; }
+          body { font-family: monospace; width: 100%; max-width: 68mm; margin: 0 auto; padding: 1.5mm 3mm 2mm 1mm; font-size: 11.5px; }
           .header { text-align: center; border-bottom: 2px dashed #000; padding-bottom: 4px; margin-bottom: 6px; }
-          .title { font-size: 16px; font-weight: 900; }
-          .item { display: flex; justify-content: space-between; font-size: 13px; font-weight: bold; padding: 3px 0; border-bottom: 1px dotted #ccc; }
+          .title { font-size: 15px; font-weight: 900; }
+          .item { display: flex; justify-content: space-between; gap: 6px; font-size: 12.5px; font-weight: bold; padding: 3px 0; border-bottom: 1px dotted #ccc; }
           @media print {
-            body { width: 100%; margin: 0; padding: 0; }
+            body { width: 100% !important; max-width: 68mm !important; margin: 0 !important; padding: 1mm 3mm 2mm 1mm !important; }
             @page { margin: 0; size: auto; }
           }
         </style>
