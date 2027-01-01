@@ -399,8 +399,8 @@ export default function App() {
   return (
     <LazyMotion features={domMax}>
       <MotionConfig reducedMotion="user">
-        <AuthProvider>
-          <LicenseGate>
+        <LicenseGate>
+          <AuthProvider>
             <ToastProvider>
               <MaintenanceGate>
                 <OfflineBanner />
@@ -412,8 +412,8 @@ export default function App() {
                 <Toast />
               </MaintenanceGate>
             </ToastProvider>
-          </LicenseGate>
-        </AuthProvider>
+          </AuthProvider>
+        </LicenseGate>
       </MotionConfig>
     </LazyMotion>
   );

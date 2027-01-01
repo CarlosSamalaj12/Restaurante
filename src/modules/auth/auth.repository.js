@@ -60,11 +60,17 @@ const authRepository = {
 
   async findSessionByToken(token) {
     const [rows] = await query(
-      `SELECT user_id, role, permissions_json, UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms
+      `SELECT user_id, role, permissions_json,
+              UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms,
+              UNIX_TIMESTAMP(COALESCE(last_seen_at, created_at))*1000 AS last_seen_ms
        FROM auth_sessions WHERE token = ? LIMIT 1`,
       [token]
     );
     return rows[0] || null;
+  },
+
+  async touchSessionLastSeen(token) {
+    await query("UPDATE auth_sessions SET last_seen_at = NOW() WHERE token = ?", [token]);
   },
 
   async deleteSessionByToken(token) {
@@ -116,6 +122,62 @@ const authRepository = {
       [String(ip || "").trim()]
     );
     return rows;
+  },
+
+  // ───────── 2FA TOTP (Superadmin) ─────────
+  async getUser2faRow(userId) {
+    try {
+      const [rows] = await query(
+        `SELECT id, full_name, role, totp_secret, totp_enabled, totp_backup_codes, totp_enrolled_at
+         FROM staff_users WHERE id = ? LIMIT 1`,
+        [Number(userId)]
+      );
+      return rows[0] || null;
+    } catch (_) {
+      return null;
+    }
+  },
+
+  async enableUser2fa(userId, secret, hashedBackupCodes) {
+    await query(
+      `UPDATE staff_users
+       SET totp_secret = ?,
+           totp_enabled = 1,
+           totp_backup_codes = ?,
+           totp_enrolled_at = NOW()
+       WHERE id = ?`,
+      [secret, JSON.stringify(hashedBackupCodes || []), Number(userId)]
+    );
+  },
+
+  async updateUserBackupCodes(userId, hashedBackupCodes) {
+    await query(
+      `UPDATE staff_users SET totp_backup_codes = ? WHERE id = ?`,
+      [JSON.stringify(hashedBackupCodes || []), Number(userId)]
+    );
+  },
+
+  async disableUser2fa(userId) {
+    await query(
+      `UPDATE staff_users
+       SET totp_secret = NULL,
+           totp_enabled = 0,
+           totp_backup_codes = NULL,
+           totp_enrolled_at = NULL
+       WHERE id = ?`,
+      [Number(userId)]
+    );
+  },
+
+  async getRestaurantNameForIssuer() {
+    try {
+      const [rows] = await query(
+        `SELECT setting_value FROM app_settings WHERE setting_key = 'restaurant_name' LIMIT 1`
+      );
+      return rows?.[0]?.setting_value?.trim() || "SamaPos";
+    } catch (_) {
+      return "SamaPos";
+    }
   },
 };
 

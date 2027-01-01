@@ -5,11 +5,14 @@ import {
   Loader2,
   Monitor,
   ArrowRight,
+  ArrowLeft,
   Delete,
   Trash2,
   Lock,
   Check,
-  Laptop
+  Laptop,
+  ShieldCheck,
+  KeyRound
 } from 'lucide-react';
 import api from '../api';
 import { InstallPwaButton } from '../components/InstallPwaButton';
@@ -28,9 +31,14 @@ export function Login() {
   const [loginBgUrl, setLoginBgUrl] = useState('');
   const [currentTime, setCurrentTime] = useState(new Date());
   const [showBuildDetails, setShowBuildDetails] = useState(false);
-  const { login, selectTerminal } = useAuth();
+  const [challengeToken, setChallengeToken] = useState('');
+  const [userPreview, setUserPreview] = useState(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [totpError, setTotpError] = useState('');
+  const { login, completeLogin2FA, selectTerminal } = useAuth();
   const toast = useToast();
   const containerRef = useRef(null);
+  const totpInputRef = useRef(null);
 
   // Reloj en tiempo real
   useEffect(() => {
@@ -40,13 +48,25 @@ export function Login() {
 
   useEffect(() => {
     loadBootstrap();
+    try {
+      const idleNotice = sessionStorage.getItem('samapos_idle_notice');
+      if (idleNotice) {
+        sessionStorage.removeItem('samapos_idle_notice');
+        toast.info(idleNotice);
+      }
+    } catch (_) {}
     const timer = setTimeout(() => containerRef.current?.focus(), 100);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (step === 'terminal') {
       const timer = setTimeout(() => containerRef.current?.focus(), 100);
+      return () => clearTimeout(timer);
+    }
+    if (step === '2fa') {
+      const timer = setTimeout(() => totpInputRef.current?.focus(), 80);
       return () => clearTimeout(timer);
     }
   }, [step]);
@@ -72,12 +92,56 @@ export function Login() {
 
     setLoading(true);
     try {
-      await login(clean);
+      const res = await login(clean);
+      if (res?.requires2FA) {
+        setChallengeToken(res.challengeToken || '');
+        setUserPreview(res.userPreview || null);
+        setTotpCode('');
+        setTotpError('');
+        setStep('2fa');
+        return;
+      }
       setStep('terminal');
       toast.success('Bienvenido');
+      if (res?.recommend2FA) {
+        toast.info('Recomendación: Activa Google Authenticator (2FA) en Configuración → Identidad y Sistema.');
+      }
     } catch (error) {
       toast.error(error.message || 'PIN inválido');
       setPin('');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submit2FA = async (e) => {
+    e?.preventDefault();
+    const clean = String(totpCode || '').trim();
+    if (!clean) {
+      setTotpError('Ingresa tu código de 6 dígitos o código de respaldo');
+      return;
+    }
+    setLoading(true);
+    setTotpError('');
+    try {
+      const res = await completeLogin2FA({ challengeToken, code: clean });
+      if (res?.usedBackupCode) {
+        toast.info('Ingresaste usando un código de respaldo de 1 uso.');
+      } else {
+        toast.success('Verificación 2FA correcta');
+      }
+      setChallengeToken('');
+      setTotpCode('');
+      setStep('terminal');
+    } catch (error) {
+      const msg = error?.data?.message || error?.message || 'Código 2FA inválido';
+      setTotpError(msg);
+      toast.error(msg);
+      if (error?.status === 401 || error?.status === 429) {
+        setStep('pin');
+        setPin('');
+        setChallengeToken('');
+      }
     } finally {
       setLoading(false);
     }
@@ -179,6 +243,96 @@ export function Login() {
     day: 'numeric',
     month: 'long'
   }).toUpperCase();
+
+  // Pantalla de Verificación 2FA (Google Authenticator) para Superadmin
+  if (step === '2fa') {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-gray-950 via-slate-900 to-gray-950 flex flex-col items-center justify-center px-4 text-slate-100 select-none">
+        <div className="w-full max-w-sm bg-[#111621] border border-white/10 rounded-3xl p-6 sm:p-7 shadow-2xl">
+          <div className="flex flex-col items-center text-center mb-5">
+            <div className="w-14 h-14 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center mb-3">
+              <ShieldCheck className="w-7 h-7 text-indigo-400" />
+            </div>
+            <h1 className="text-xl font-extrabold text-white tracking-tight">
+              Verificación en 2 Pasos
+            </h1>
+            <p className="text-xs text-slate-400 mt-1">
+              {(userPreview?.full_name || userPreview?.fullName)
+                ? `Superadmin · ${userPreview.full_name || userPreview.fullName}`
+                : 'Acceso protegido de Superadmin'}
+            </p>
+          </div>
+
+          <form onSubmit={submit2FA} className="space-y-4">
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2 text-center">
+                Código de Google Authenticator (6 dígitos)
+              </label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  ref={totpInputRef}
+                  type="text"
+                  autoComplete="one-time-code"
+                  value={totpCode}
+                  onChange={(e) => {
+                    setTotpCode(e.target.value.toUpperCase().slice(0, 12));
+                    setTotpError('');
+                  }}
+                  disabled={loading}
+                  placeholder="000000"
+                  className="w-full bg-[#19202e] border border-white/15 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/30 rounded-2xl pl-10 pr-4 py-3.5 text-center text-xl font-mono font-bold tracking-[0.25em] text-white placeholder-slate-600 outline-none transition-all"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500 text-center mt-2">
+                También puedes ingresar un código de respaldo de 1 uso (<span className="font-mono">XXXX-XXXX</span>).
+              </p>
+            </div>
+
+            {totpError && (
+              <div className="text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2.5 text-center">
+                {totpError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading || !totpCode.trim()}
+              className="w-full h-12 rounded-2xl font-bold text-sm bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white flex items-center justify-center gap-2 transition-all shadow-lg shadow-indigo-600/20 cursor-pointer"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Verificando...</span>
+                </>
+              ) : (
+                <>
+                  <span>Verificar y Entrar</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setStep('pin');
+                setPin('');
+                setChallengeToken('');
+                setTotpCode('');
+                setTotpError('');
+              }}
+              className="w-full py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-white/5 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Volver al teclado PIN</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   // Pantalla de selección de terminal
   if (step === 'terminal') {

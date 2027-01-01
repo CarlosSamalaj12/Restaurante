@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { useSocket } from '../hooks/useSocket';
 import api from '../api';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
@@ -41,11 +42,11 @@ export function PendingTerminalsNotification() {
   const [actionBusyId, setActionBusyId] = useState(null);
   const [confirmReject, setConfirmReject] = useState(null);
 
-  // Solo los administradores reciben estas notificaciones
-  const isAdmin = user?.role === 'admin';
+  // Solo el Super Administrador tiene acceso al módulo de Licencias y Terminales
+  const isSuperadmin = String(user?.role || '').toLowerCase() === 'superadmin';
 
   const checkPending = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!isSuperadmin) return;
     try {
       const res = await api.licenseTerminals.getPendingCount();
       if (res?.terminals) {
@@ -56,14 +57,20 @@ export function PendingTerminalsNotification() {
     } catch (e) {
       // Ignorar errores silenciosos en sondeo
     }
-  }, [isAdmin]);
+  }, [isSuperadmin]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isSuperadmin) return;
     checkPending();
     const interval = setInterval(checkPending, POLL_INTERVAL_MS);
     return () => clearInterval(interval);
-  }, [isAdmin, checkPending]);
+  }, [isSuperadmin, checkPending]);
+
+  useSocket({
+    'license:terminal_updated': () => {
+      if (isSuperadmin) checkPending();
+    },
+  });
 
   const handleApprove = async (terminal) => {
     setActionBusyId(terminal.id);
@@ -105,7 +112,7 @@ export function PendingTerminalsNotification() {
     }
   };
 
-  if (!isAdmin || pendingList.length === 0) {
+  if (!isSuperadmin || pendingList.length === 0) {
     return null;
   }
 

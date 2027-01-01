@@ -163,7 +163,7 @@ const GROUPS = [
         icon: Shield,
         color: 'text-purple-600 bg-purple-50 border-purple-200/80',
         keywords: ['seguridad', 'permisos', 'privilegios', 'administrador', 'cajero', 'accesos'],
-        requiresRole: ['superadmin', 'admin'],
+        requiresRole: ['superadmin'],
         getBadge: (d) => d.roles?.length,
       },
     ],
@@ -213,10 +213,10 @@ const GROUPS = [
       {
         id: 'system',
         label: 'Identidad y Sistema',
-        shortDesc: 'Nombre, logo, propina',
+        shortDesc: 'Nombre, logo, propina y 2FA',
         icon: Settings,
         color: 'text-slate-600 bg-slate-100 border-slate-200/80',
-        keywords: ['branding', 'logo', 'restaurante', 'propina', 'empresa', 'datos'],
+        keywords: ['branding', 'logo', 'restaurante', 'propina', 'empresa', 'datos', '2fa', 'authenticator', 'seguridad', 'google'],
         requiresRole: ['superadmin'],
       },
       {

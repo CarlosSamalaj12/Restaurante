@@ -1,37 +1,99 @@
 /**
  * LicensesTab.jsx
  *
- * Tablero Ejecutivo y Centro de Control de Licencias y Terminales — SamaPos
- * Protegido para administradores.
+ * Centro de Control de Licencias y Terminales Autorizadas — SamaPos
+ * Rediseñado con Stitch MCP: KPIs reales, bandeja prioritaria de pendientes,
+ * detección de posibles duplicados, limpieza masiva selectiva, filtros avanzados
+ * y actualización en tiempo real por Socket.IO.
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Shield, ShieldCheck, ShieldAlert, ShieldOff, Monitor, Utensils,
-  Check, X, RefreshCw, Plus, Clock, AlertTriangle, Copy, Edit2,
-  RotateCcw, Search, Sparkles, Filter, Info, ChevronRight, Activity,
-  Laptop, Server, CheckCircle2, AlertCircle, Trash2, History, ExternalLink
+  Shield,
+  ShieldCheck,
+  ShieldAlert,
+  ShieldOff,
+  Monitor,
+  Smartphone,
+  Laptop,
+  Utensils,
+  Check,
+  X,
+  RefreshCw,
+  Plus,
+  Clock,
+  AlertTriangle,
+  Copy,
+  Edit2,
+  RotateCcw,
+  Search,
+  Sparkles,
+  Filter,
+  Trash2,
+  History,
+  CheckCircle2,
+  ArrowRight,
+  Wifi,
+  WifiOff,
+  Infinity as InfinityIcon,
 } from 'lucide-react';
 import api from '../api';
 import { useToast } from '../hooks/useToast';
+import { useSocket } from '../hooks/useSocket';
 import { getOrCreateSerial } from '../lib/terminalSerial';
 import { ConfirmDialog } from './ConfirmDialog';
 import { SettingsModal } from './settings/SettingsModal';
+import { HorizontalScrollTabs } from './settings/HorizontalScrollTabs';
+
+// ───────── Helpers de formato y detección de plataforma ─────────
+
+function parsePlatform(osInfo = '') {
+  const raw = String(osInfo || '');
+  const lower = raw.toLowerCase();
+  if (lower.includes('iphone') || lower.includes('ipad') || lower.includes('ios')) {
+    return { key: 'ios', label: lower.includes('ipad') ? 'iPad / iOS' : 'iPhone / iOS', isMobile: true };
+  }
+  if (lower.includes('android')) {
+    return { key: 'android', label: 'Android', isMobile: true };
+  }
+  if (lower.includes('win32') || lower.includes('win64') || lower.includes('windows')) {
+    return { key: 'windows', label: 'Windows', isMobile: false };
+  }
+  if (lower.includes('macintel') || lower.includes('macintosh') || lower.includes('mac os')) {
+    return { key: 'mac', label: 'macOS', isMobile: false };
+  }
+  if (lower.includes('linux')) {
+    return { key: 'linux', label: 'Linux', isMobile: false };
+  }
+  const firstPart = raw.split('|')[0]?.trim();
+  return {
+    key: 'other',
+    label: firstPart && !firstPart.toLowerCase().includes('unknown') ? firstPart : 'Navegador',
+    isMobile: false,
+  };
+}
 
 function formatDeviceName(t) {
   if (!t) return 'Terminal';
   if (t.label && t.label.trim()) return t.label.trim();
-  if (t.os_info) {
-    const osClean = t.os_info.split('|')[0]?.trim();
-    if (osClean && !osClean.includes('unknown')) {
-      return `${osClean} (${t.ip_address || 'Red local'})`;
-    }
+  const plat = parsePlatform(t.os_info);
+  if (plat.key !== 'other') {
+    return `${plat.label} #${t.id}`;
   }
   return `Terminal #${t.id || (t.serial ? t.serial.slice(0, 8) : '')}`;
 }
 
-function fmtDate(d) {
-  if (!d) return 'Sin vencimiento (Permanente)';
+function fmtLicenseDate(d) {
+  if (!d) return 'Sin vencimiento';
+  try {
+    return new Date(d).toLocaleDateString('es', { dateStyle: 'medium' });
+  } catch {
+    return String(d);
+  }
+}
+
+function fmtActivityDate(d) {
+  if (!d) return 'Sin registro';
   try {
     return new Date(d).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });
   } catch {
@@ -43,6 +105,7 @@ function timeAgo(date) {
   if (!date) return 'Nunca';
   try {
     const diff = Date.now() - new Date(date).getTime();
+    if (diff < 0) return 'Hace segundos';
     const min = Math.floor(diff / 60000);
     if (min < 1) return 'Hace segundos';
     if (min < 60) return `Hace ${min} min`;
@@ -55,21 +118,67 @@ function timeAgo(date) {
   }
 }
 
-function isRecentHeartbeat(date) {
-  if (!date) return false;
+// Heartbeat activo cada 25s → consideramos "En línea ahora" si status === 'active' y último latido < 2.5 min
+function isTerminalOnline(terminal) {
+  if (!terminal || terminal.status !== 'active') return false;
+  const ts = terminal.last_seen_at || terminal.last_online_at;
+  if (!ts) return false;
   try {
-    const diff = Date.now() - new Date(date).getTime();
-    return diff < 10 * 60 * 1000; // Menos de 10 min
+    const diff = Date.now() - new Date(ts).getTime();
+    return diff >= -60000 && diff < 150000; // < 2.5 min
   } catch {
     return false;
   }
 }
 
+function ageHours(date) {
+  if (!date) return Infinity;
+  return (Date.now() - new Date(date).getTime()) / (60 * 60 * 1000);
+}
+
+const STATUS_META = {
+  active: {
+    label: 'Activa',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    dotClass: 'bg-emerald-500',
+  },
+  pending: {
+    label: 'Pendiente',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    dotClass: 'bg-amber-500',
+  },
+  revoked: {
+    label: 'Revocada',
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
+    dotClass: 'bg-rose-500',
+  },
+  replaced: {
+    label: 'Reemplazada',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+    dotClass: 'bg-slate-400',
+  },
+};
+
+const AUDIT_LABELS = {
+  'terminal.approve': 'Terminal aprobada',
+  'terminal.approved': 'Terminal aprobada',
+  'terminal.reject': 'Solicitud rechazada',
+  'terminal.revoke': 'Terminal revocada',
+  'terminal.replace': 'Terminal reemplazada',
+  'terminal.delete': 'Terminal eliminada',
+  'terminal.purge': 'Limpieza masiva',
+  'terminal.update': 'Terminal editada',
+  'terminal.request_access': 'Solicitud de acceso',
+  'terminal.enroll': 'Registro inicial',
+  'license.create': 'Licencia creada',
+  'license.revoke': 'Licencia revocada',
+};
+
 const PRESETS = [
   {
     id: 'trial_30',
     title: 'Demo / Evaluación',
-    desc: '30 días, hasta 2 terminales',
+    desc: '30 días · hasta 2 terminales',
     tier: 'trial',
     max_terminals: 2,
     offline_grace_days: 7,
@@ -78,7 +187,7 @@ const PRESETS = [
   {
     id: 'std_restaurant',
     title: 'Estándar Restaurante',
-    desc: 'Sin vencimiento, 5 terminales activas',
+    desc: 'Sin vencimiento · 5 terminales activas',
     tier: 'standard',
     max_terminals: 5,
     offline_grace_days: 7,
@@ -86,8 +195,8 @@ const PRESETS = [
   },
   {
     id: 'std_unlimited',
-    title: 'Pro Ilimitada',
-    desc: 'Sin vencimiento, terminales ilimitadas (∞)',
+    title: 'Plan Pro Ilimitada',
+    desc: 'Sin vencimiento · terminales ilimitadas (∞)',
     tier: 'standard',
     max_terminals: 0,
     offline_grace_days: 7,
@@ -107,7 +216,9 @@ export function LicensesTab() {
 
   // Filtros y búsqueda
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all'); // all | pending | active | history
+  const [statusFilter, setStatusFilter] = useState('all'); // all | online | pending | active | inactive
+  const [typeFilter, setTypeFilter] = useState('all'); // all | pos | kds
+  const [platformFilter, setPlatformFilter] = useState('all'); // all | windows | ios | android | mac | linux | other
 
   // Modales
   const [modalNewLicense, setModalNewLicense] = useState(false);
@@ -118,85 +229,198 @@ export function LicensesTab() {
     offline_grace_days: 7,
     notes: 'Plan Pro con terminales ilimitadas',
   });
+  const [newLicTouched, setNewLicTouched] = useState(false);
 
-  const [editTerminalModal, setEditTerminalModal] = useState(null); // terminal object
+  const [editTerminalModal, setEditTerminalModal] = useState(null);
   const [editForm, setEditForm] = useState({ label: '', terminal_type: 'pos' });
 
-  const [approveModal, setApproveModal] = useState(null); // terminal object
+  const [approveModal, setApproveModal] = useState(null);
   const [approveForm, setApproveForm] = useState({ label: '', terminal_type: 'pos' });
 
-  const [revokeModal, setRevokeModal] = useState(null); // terminal object
+  const [revokeModal, setRevokeModal] = useState(null);
   const [revokeReason, setRevokeReason] = useState('');
+
+  const [purgeModalOpen, setPurgeModalOpen] = useState(false);
+  const [purgeOptions, setPurgeOptions] = useState({
+    includeRevokedReplaced: true,
+    includeStalePending: true,
+    includeInactiveActive: false,
+  });
 
   const [showAuditModal, setShowAuditModal] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState(null);
 
-  const loadData = useCallback(async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
-    else setRefreshing(true);
-    try {
-      const [lics, terms, aud] = await Promise.all([
-        api.licenses.list(),
-        api.licenseTerminals.list(),
-        api.licenseAudit.list(100),
-      ]);
-      setLicenses(Array.isArray(lics) ? lics : []);
-      setTerminals(Array.isArray(terms) ? terms : []);
-      setAudit(Array.isArray(aud) ? aud : []);
-    } catch (e) {
-      if (e?.status !== 403 && e?.message !== 'Error 403') {
-        console.error('Error loading licenses:', e);
-        toast.error('Error cargando datos de licencias: ' + (e.data?.error || e.message));
+  const loadData = useCallback(
+    async (isSilent = false) => {
+      if (!isSilent) setLoading(true);
+      else setRefreshing(true);
+      try {
+        const [lics, terms, aud] = await Promise.all([
+          api.licenses.list(),
+          api.licenseTerminals.list(),
+          api.licenseAudit.list(100),
+        ]);
+        setLicenses(Array.isArray(lics) ? lics : []);
+        setTerminals(Array.isArray(terms) ? terms : []);
+        setAudit(Array.isArray(aud) ? aud : []);
+      } catch (e) {
+        if (e?.status !== 403 && e?.message !== 'Error 403') {
+          console.error('Error loading licenses:', e);
+          toast.error('Error cargando datos de licencias: ' + (e.data?.error || e.message));
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [toast]);
+    },
+    [toast]
+  );
 
   useEffect(() => {
     loadData();
+    const interval = setInterval(() => loadData(true), 30000);
+    return () => clearInterval(interval);
   }, [loadData]);
 
-  const activeLic = useMemo(() => licenses.find((l) => l.status === 'active'), [licenses]);
+  useSocket({
+    'license:terminal_updated': () => loadData(true),
+  });
 
-  const activeTerminalsCount = useMemo(
-    () => terminals.filter((t) => t.status === 'active').length,
+  // ───────── Métricas derivadas ─────────
+  const activeLic = useMemo(() => licenses.find((l) => l.status === 'active') || null, [licenses]);
+  const thisPcTerminal = useMemo(
+    () => terminals.find((t) => t.serial === currentSerial) || null,
+    [terminals, currentSerial]
+  );
+
+  const pendingTerminals = useMemo(
+    () => terminals.filter((t) => t.status === 'pending'),
     [terminals]
   );
-  const pendingTerminalsCount = useMemo(
-    () => terminals.filter((t) => t.status === 'pending').length,
+  const activeTerminals = useMemo(
+    () => terminals.filter((t) => t.status === 'active'),
     [terminals]
   );
+  const onlineTerminals = useMemo(
+    () => activeTerminals.filter((t) => isTerminalOnline(t)),
+    [activeTerminals]
+  );
+  const inactiveTerminals = useMemo(
+    () => terminals.filter((t) => t.status === 'revoked' || t.status === 'replaced'),
+    [terminals]
+  );
+
+  // Detección de posibles duplicados: misma IP + misma plataforma con más de 1 terminal registrada
+  const duplicateTerminalIds = useMemo(() => {
+    const groups = new Map();
+    for (const t of terminals) {
+      const ip = String(t.ip_address || '').trim();
+      const plat = parsePlatform(t.os_info).key;
+      if (!ip) continue;
+      const key = `${ip}|${plat}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(t);
+    }
+    const ids = new Set();
+    for (const list of groups.values()) {
+      if (list.length > 1) {
+        // Marcar todas excepto la más reciente activa (o todas si hay múltiples iguales)
+        const sorted = [...list].sort((a, b) => {
+          const aTime = new Date(a.last_seen_at || a.first_seen_at || 0).getTime();
+          const bTime = new Date(b.last_seen_at || b.first_seen_at || 0).getTime();
+          return bTime - aTime;
+        });
+        sorted.slice(1).forEach((t) => ids.add(t.id));
+      }
+    }
+    return ids;
+  }, [terminals]);
+
+  // Conteos exactos para el modal de limpieza
+  const purgeCounts = useMemo(() => {
+    const notSelf = (t) => t.serial !== currentSerial;
+    const revokedReplaced = terminals.filter(
+      (t) => notSelf(t) && (t.status === 'revoked' || t.status === 'replaced')
+    ).length;
+    const stalePending = terminals.filter(
+      (t) => notSelf(t) && t.status === 'pending' && ageHours(t.last_seen_at || t.first_seen_at) >= 24
+    ).length;
+    const inactiveActive = terminals.filter(
+      (t) => notSelf(t) && t.status === 'active' && ageHours(t.last_seen_at || t.first_seen_at) >= 30 * 24
+    ).length;
+    return { revokedReplaced, stalePending, inactiveActive };
+  }, [terminals, currentSerial]);
+
+  const totalCleanupSuggestions = purgeCounts.revokedReplaced + purgeCounts.stalePending + duplicateTerminalIds.size;
+
+  const selectedPurgeCount =
+    (purgeOptions.includeRevokedReplaced ? purgeCounts.revokedReplaced : 0) +
+    (purgeOptions.includeStalePending ? purgeCounts.stalePending : 0) +
+    (purgeOptions.includeInactiveActive ? purgeCounts.inactiveActive : 0);
 
   // Terminales filtradas
+  const hasActiveFilters = Boolean(
+    searchTerm.trim() || statusFilter !== 'all' || typeFilter !== 'all' || platformFilter !== 'all'
+  );
+
+  const resetFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('all');
+    setTypeFilter('all');
+    setPlatformFilter('all');
+  };
+
   const filteredTerminals = useMemo(() => {
-    return terminals.filter((t) => {
-      // Filtro de pestaña
-      if (statusFilter === 'pending' && t.status !== 'pending') return false;
-      if (statusFilter === 'active' && t.status !== 'active') return false;
-      if (statusFilter === 'history' && ['pending', 'active'].includes(t.status)) return false;
+    const q = searchTerm.trim().toLowerCase();
+    return terminals
+      .filter((t) => {
+        if (statusFilter === 'online' && !isTerminalOnline(t)) return false;
+        if (statusFilter === 'pending' && t.status !== 'pending') return false;
+        if (statusFilter === 'active' && t.status !== 'active') return false;
+        if (statusFilter === 'inactive' && !['revoked', 'replaced'].includes(t.status)) return false;
 
-      // Filtro de búsqueda
-      if (!searchTerm.trim()) return true;
-      const q = searchTerm.toLowerCase();
-      const label = (t.label || '').toLowerCase();
-      const serial = (t.serial || '').toLowerCase();
-      const ip = (t.ip_address || '').toLowerCase();
-      const hostname = (t.hostname || '').toLowerCase();
-      const type = (t.terminal_type || '').toLowerCase();
-      return (
-        label.includes(q) ||
-        serial.includes(q) ||
-        ip.includes(q) ||
-        hostname.includes(q) ||
-        type.includes(q)
-      );
-    });
-  }, [terminals, statusFilter, searchTerm]);
+        if (typeFilter !== 'all' && String(t.terminal_type || 'pos') !== typeFilter) return false;
 
-  // Manejadores de acciones
+        const plat = parsePlatform(t.os_info);
+        if (platformFilter !== 'all' && plat.key !== platformFilter) return false;
+
+        if (q) {
+          const haystack = [
+            t.label,
+            formatDeviceName(t),
+            t.serial,
+            t.ip_address,
+            t.hostname,
+            t.os_info,
+            plat.label,
+            t.terminal_type,
+            STATUS_META[t.status]?.label,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        // Prioridad: pendientes primero, luego Esta PC, luego en línea, luego más reciente
+        if (a.status === 'pending' && b.status !== 'pending') return -1;
+        if (b.status === 'pending' && a.status !== 'pending') return 1;
+        if (a.serial === currentSerial) return -1;
+        if (b.serial === currentSerial) return 1;
+        const aOn = isTerminalOnline(a) ? 1 : 0;
+        const bOn = isTerminalOnline(b) ? 1 : 0;
+        if (aOn !== bOn) return bOn - aOn;
+        return (
+          new Date(b.last_seen_at || b.first_seen_at || 0).getTime() -
+          new Date(a.last_seen_at || a.first_seen_at || 0).getTime()
+        );
+      });
+  }, [terminals, statusFilter, typeFilter, platformFilter, searchTerm, currentSerial]);
+
+  // ───────── Manejadores de acciones ─────────
   const handleCopySerial = async (serial) => {
     try {
       await navigator.clipboard.writeText(serial);
@@ -209,7 +433,7 @@ export function LicensesTab() {
   const openApproveModal = (t) => {
     const isThisPC = t.serial === currentSerial;
     setApproveForm({
-      label: t.label || (isThisPC ? 'Servidor Principal (Esta PC)' : `Terminal ${t.id}`),
+      label: t.label || (isThisPC ? 'Servidor Principal' : formatDeviceName(t)),
       terminal_type: t.terminal_type || 'pos',
     });
     setApproveModal(t);
@@ -220,10 +444,7 @@ export function LicensesTab() {
     if (!approveModal) return;
     setActionBusy(true);
     try {
-      await api.licenseTerminals.approve(approveModal.id, approveForm.label);
-      if (approveForm.terminal_type !== approveModal.terminal_type) {
-        await api.licenseTerminals.update(approveModal.id, { terminal_type: approveForm.terminal_type });
-      }
+      await api.licenseTerminals.approve(approveModal.id, approveForm.label, approveForm.terminal_type);
       toast.success(`Terminal "${approveForm.label}" aprobada exitosamente`);
       setApproveModal(null);
       await loadData(true);
@@ -237,17 +458,17 @@ export function LicensesTab() {
   const handleRejectTerminal = (t) => {
     setConfirmDialog({
       title: '¿Rechazar solicitud de acceso?',
-      message: 'Esta terminal quedará bloqueada en la pantalla de control de acceso y no podrá acceder al sistema.',
+      message: 'Esta terminal quedará bloqueada y no podrá ingresar al POS.',
       itemName: formatDeviceName(t),
-      itemDetail: `Serial: ${t.serial} · IP: ${t.ip_address || 'Red local'}`,
-      confirmText: 'Rechazar Acceso',
+      itemDetail: `IP: ${t.ip_address || 'Red local'} · ${parsePlatform(t.os_info).label}`,
+      confirmText: 'Rechazar acceso',
       cancelText: 'Cancelar',
       variant: 'danger',
       icon: ShieldAlert,
       onConfirm: async () => {
         setActionBusy(true);
         try {
-          await api.licenseTerminals.reject(t.id, 'Rechazada por el administrador');
+          await api.licenseTerminals.reject(t.id, 'Rechazada por el Super Administrador');
           toast.success(`Solicitud de "${formatDeviceName(t)}" rechazada`);
           setConfirmDialog(null);
           await loadData(true);
@@ -277,17 +498,21 @@ export function LicensesTab() {
         label: editForm.label,
         terminal_type: editForm.terminal_type,
       });
-      toast.success('Datos de la terminal actualizados');
+      toast.success('Terminal actualizada correctamente');
       setEditTerminalModal(null);
       await loadData(true);
     } catch (err) {
-      toast.error(err?.data?.error || err?.message || 'Error actualizando terminal');
+      toast.error(err?.data?.error || err?.message || 'Error al actualizar terminal');
     } finally {
       setActionBusy(false);
     }
   };
 
   const openRevokeModal = (t) => {
+    if (t.serial === currentSerial) {
+      toast.warning('No puedes revocar la terminal que estás usando ahora mismo.');
+      return;
+    }
     setRevokeReason('');
     setRevokeModal(t);
   };
@@ -297,8 +522,8 @@ export function LicensesTab() {
     if (!revokeModal) return;
     setActionBusy(true);
     try {
-      await api.licenseTerminals.revoke(revokeModal.id, revokeReason || 'Revocada desde panel admin');
-      toast.success(`Terminal "${revokeModal.label || revokeModal.id}" revocada`);
+      await api.licenseTerminals.revoke(revokeModal.id, revokeReason.trim() || undefined);
+      toast.success(`Terminal "${formatDeviceName(revokeModal)}" revocada`);
       setRevokeModal(null);
       await loadData(true);
     } catch (err) {
@@ -309,12 +534,16 @@ export function LicensesTab() {
   };
 
   const handleReplaceTerminal = (t) => {
+    if (t.serial === currentSerial) {
+      toast.warning('No puedes reemplazar la terminal actual desde aquí.');
+      return;
+    }
     setConfirmDialog({
-      title: '¿Reemplazar esta terminal?',
-      message: 'Al marcar este equipo como reemplazado, se liberará el cupo de tu licencia activa para que puedas autorizar una nueva pantalla.',
+      title: '¿Marcar terminal como reemplazada?',
+      message: 'Liberará su cupo de licencia y cerrará el acceso de este equipo para que puedas autorizar uno nuevo.',
       itemName: formatDeviceName(t),
-      itemDetail: `Serial: ${t.serial} · IP: ${t.ip_address || 'Red local'}`,
-      confirmText: 'Liberar Cupo',
+      itemDetail: `Serial: ${t.serial.slice(0, 16)}...`,
+      confirmText: 'Reemplazar',
       cancelText: 'Cancelar',
       variant: 'warning',
       icon: RotateCcw,
@@ -322,7 +551,7 @@ export function LicensesTab() {
         setActionBusy(true);
         try {
           await api.licenseTerminals.replace(t.id);
-          toast.success('Terminal marcada como reemplazada. Cupo liberado.');
+          toast.success(`Terminal "${formatDeviceName(t)}" marcada como reemplazada`);
           setConfirmDialog(null);
           await loadData(true);
         } catch (err) {
@@ -334,32 +563,88 @@ export function LicensesTab() {
     });
   };
 
-  const handlePresetSelect = (presetId) => {
-    setSelectedPreset(presetId);
-    const p = PRESETS.find((x) => x.id === presetId);
-    if (p) {
-      setNewLicForm({
-        tier: p.tier,
-        max_terminals: p.max_terminals,
-        offline_grace_days: p.offline_grace_days,
-        notes: p.notes,
-      });
+  const handleDeleteTerminal = (t) => {
+    if (t.serial === currentSerial) {
+      toast.warning('No puedes eliminar la terminal que estás usando actualmente.');
+      return;
     }
+    if (t.status === 'active') {
+      toast.info('Primero revoca esta terminal antes de eliminarla permanentemente.');
+      return;
+    }
+    setConfirmDialog({
+      title: '¿Eliminar registro permanentemente?',
+      message: 'Esta acción borra el registro de la lista de terminales para mantener limpio tu panel. El historial de auditoría se conserva.',
+      itemName: formatDeviceName(t),
+      itemDetail: `${STATUS_META[t.status]?.label || t.status} · IP: ${t.ip_address || '—'} · ${parsePlatform(t.os_info).label}`,
+      confirmText: 'Eliminar permanentemente',
+      cancelText: 'Cancelar',
+      variant: 'danger',
+      icon: Trash2,
+      onConfirm: async () => {
+        setActionBusy(true);
+        try {
+          await api.licenseTerminals.remove(t.id);
+          toast.success(`Registro "${formatDeviceName(t)}" eliminado`);
+          setConfirmDialog(null);
+          await loadData(true);
+        } catch (err) {
+          toast.error(err?.data?.error || err?.message || 'Error al eliminar terminal');
+        } finally {
+          setActionBusy(false);
+        }
+      },
+    });
+  };
+
+  const handlePurgeSubmit = async () => {
+    if (selectedPurgeCount === 0) {
+      toast.info('No hay registros que coincidan con las opciones marcadas.');
+      return;
+    }
+    setActionBusy(true);
+    try {
+      const res = await api.licenseTerminals.purge({
+        includeRevokedReplaced: purgeOptions.includeRevokedReplaced,
+        includeStalePending: purgeOptions.includeStalePending,
+        includeInactiveActive: purgeOptions.includeInactiveActive,
+        stalePendingHours: 24,
+        inactiveActiveDays: 30,
+      });
+      toast.success(`Limpieza completada: ${res?.deletedCount ?? 0} registro(s) eliminados.`);
+      setPurgeModalOpen(false);
+      await loadData(true);
+    } catch (err) {
+      toast.error(err?.data?.error || err?.message || 'Error durante la limpieza');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleSelectPreset = (preset) => {
+    setSelectedPreset(preset.id);
+    setNewLicForm({
+      tier: preset.tier,
+      max_terminals: preset.max_terminals,
+      offline_grace_days: preset.offline_grace_days,
+      notes: preset.notes,
+    });
+    setNewLicTouched(true);
   };
 
   const handleCreateLicense = async (e) => {
     e?.preventDefault();
     setActionBusy(true);
     try {
-      const body = {
+      await api.licenses.create({
         tier: newLicForm.tier,
         max_terminals: Number(newLicForm.max_terminals) || 0,
         offline_grace_days: Number(newLicForm.offline_grace_days) || 7,
-        notes: newLicForm.notes || null,
-      };
-      await api.licenses.create(body);
-      toast.success('Licencia activada con éxito');
+        notes: newLicForm.notes,
+      });
+      toast.success('Nueva licencia activada correctamente');
       setModalNewLicense(false);
+      setNewLicTouched(false);
       await loadData(true);
     } catch (err) {
       toast.error(err?.data?.error || err?.message || 'Error al crear licencia');
@@ -368,21 +653,22 @@ export function LicensesTab() {
     }
   };
 
-  const handleRevokeLicense = (licId) => {
+  const handleRevokeLicense = () => {
+    if (!activeLic) return;
     setConfirmDialog({
-      title: '¿Revocar licencia activa?',
-      message: 'ADVERTENCIA: Todas las terminales asociadas a esta licencia pasarán a estado revocado y se suspenderá su operación de inmediato.',
-      itemName: `Licencia del Sistema #${licId}`,
-      itemDetail: 'Acción administrativa de alta seguridad',
-      confirmText: 'Revocar Licencia',
+      title: '¿Revocar la licencia activa?',
+      message: 'ATENCIÓN: Esto desconectará a todas las terminales activas vinculadas a esta licencia hasta que crees una nueva.',
+      itemName: activeLic.tier === 'trial' ? 'Licencia Demo / Trial' : 'Licencia Estándar / Pro',
+      itemDetail: `ID #${activeLic.id} · ${activeTerminals.length} terminal(es) activa(s)`,
+      confirmText: 'Sí, revocar licencia',
       cancelText: 'Cancelar',
       variant: 'danger',
       icon: ShieldOff,
       onConfirm: async () => {
         setActionBusy(true);
         try {
-          await api.licenses.revoke(licId);
-          toast.success('Licencia revocada con éxito');
+          await api.licenses.revoke(activeLic.id, 'Revocada desde el panel de Licencias');
+          toast.success('Licencia revocada');
           setConfirmDialog(null);
           await loadData(true);
         } catch (err) {
@@ -394,907 +680,1287 @@ export function LicensesTab() {
     });
   };
 
-  // Cálculo de progreso de cupo
-  const quotaPercent = useMemo(() => {
-    if (!activeLic || !activeLic.max_terminals) return 0;
-    return Math.min(Math.round((activeTerminalsCount / activeLic.max_terminals) * 100), 100);
-  }, [activeLic, activeTerminalsCount]);
+  // Cálculo limpio de cupos para la tarjeta 2
+  const licActiveCount = activeLic
+    ? activeTerminals.filter((t) => Number(t.license_id) === Number(activeLic.id)).length || activeTerminals.length
+    : activeTerminals.length;
+  const maxTerminals = activeLic ? Number(activeLic.max_terminals || 0) : 0;
+  const quotaPercent = maxTerminals > 0 ? Math.min(100, Math.round((licActiveCount / maxTerminals) * 100)) : Math.min(100, activeTerminals.length > 0 ? Math.round((onlineTerminals.length / activeTerminals.length) * 100) : 0);
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center p-16 space-y-4">
-        <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm font-medium text-slate-500">Cargando centro de control de licencias...</p>
+      <div className="py-16 flex flex-col items-center justify-center text-slate-500 gap-3">
+        <RefreshCw className="w-7 h-7 animate-spin text-indigo-600" />
+        <p className="text-sm font-medium">Cargando panel de licencias y terminales...</p>
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
-      {/* ── BARRA SUPERIOR: KPI CARDS ── */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Licencia Actual */}
-        <div className="bg-white rounded-2xl p-5 shadow-2xs border border-slate-200 flex flex-col justify-between relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-4 opacity-[0.05] pointer-events-none">
-            <Shield className="w-24 h-24 text-indigo-900" />
-          </div>
-          <div>
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Licencia del Sistema
+      {/* ─── 1. ENCABEZADO EJECUTIVO (Diseño Stitch MCP) ─── */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            Licencias y Terminales
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Administra cupos de licencia, aprueba nuevos equipos y depura registros duplicados
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPurgeModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-2xs transition cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-slate-500" />
+            <span>Limpiar obsoletas</span>
+            {(purgeCounts.revokedReplaced + purgeCounts.stalePending) > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                {purgeCounts.revokedReplaced + purgeCounts.stalePending}
               </span>
-              {activeLic && (
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide ${
-                  activeLic.tier === 'standard' ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-purple-50 text-purple-700 border border-purple-200'
-                }`}>
-                  {activeLic.tier}
-                </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowAuditModal(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-2xs transition cursor-pointer"
+          >
+            <History className="w-3.5 h-3.5 text-slate-500" />
+            <span>Auditoría</span>
+            <span className="text-[11px] text-slate-400 font-mono">({audit.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setNewLicTouched(false);
+              setModalNewLicense(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm shadow-indigo-500/20 transition active:scale-[0.98] cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nueva Licencia</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => loadData(true)}
+            disabled={refreshing}
+            title="Actualizar estado"
+            className="p-2 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 shadow-2xs transition cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-indigo-600' : ''}`} />
+          </button>
+        </div>
+      </div>
+
+      {/* ─── 2. 4 TARJETAS KPI EJECUTIVAS (Diseño Stitch MCP) ─── */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {/* KPI 1: Licencia Activa */}
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-500">Licencia Activa</span>
+            {activeLic ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                Activa
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-800 border border-rose-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                Sin licencia
+              </span>
+            )}
+          </div>
+          <div className="mt-3">
+            <div className="text-lg font-bold text-slate-900 leading-tight">
+              {activeLic
+                ? activeLic.tier === 'trial'
+                  ? 'Demo / Evaluación'
+                  : maxTerminals === 0
+                    ? 'Plan Pro Ilimitada'
+                    : `Plan Estándar (${maxTerminals})`
+                : 'No configurada'}
+            </div>
+            {activeLic?.notes && (
+              <p className="text-[11px] text-slate-400 truncate mt-0.5" title={activeLic.notes}>
+                {activeLic.notes}
+              </p>
+            )}
+          </div>
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <span className="inline-flex items-center gap-1 font-medium">
+              {activeLic?.valid_until ? (
+                <>
+                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  {fmtLicenseDate(activeLic.valid_until)}
+                </>
+              ) : (
+                <>
+                  <InfinityIcon className="w-3.5 h-3.5 text-indigo-500" />
+                  Sin vencimiento
+                </>
+              )}
+            </span>
+            <span className="tabular-nums font-medium">{activeLic?.offline_grace_days || 7} d offline</span>
+          </div>
+        </div>
+
+        {/* KPI 2: Cupo y Conexión */}
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-500">Cupo y Conexión</span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className={`w-1.5 h-1.5 rounded-full ${onlineTerminals.length > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+              {onlineTerminals.length} en línea
+            </span>
+          </div>
+          <div className="mt-3">
+            <div className="text-lg font-bold text-slate-900 tabular-nums">
+              {licActiveCount} {licActiveCount === 1 ? 'activa' : 'activas'} / {maxTerminals === 0 ? '∞' : maxTerminals}
+            </div>
+          </div>
+          <div className="mt-4 pt-3 border-t border-slate-100">
+            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  maxTerminals > 0 && licActiveCount >= maxTerminals ? 'bg-amber-500' : 'bg-indigo-600'
+                }`}
+                style={{ width: `${Math.max(6, quotaPercent)}%` }}
+              />
+            </div>
+            <div className="mt-1.5 flex justify-between text-[11px] text-slate-500 font-medium">
+              <span>{maxTerminals > 0 ? 'Cupo utilizado' : 'Flota conectada'}</span>
+              <span className="tabular-nums">{quotaPercent}%</span>
+            </div>
+          </div>
+        </div>
+
+        {/* KPI 3: Este Equipo (Estado real, sin Bypass falso) */}
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-500">Este Equipo</span>
+            {thisPcTerminal?.status === 'active' ? (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                Autorizada
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">
+                {STATUS_META[thisPcTerminal?.status]?.label || 'Local'}
+              </span>
+            )}
+          </div>
+          <div className="mt-3 flex items-center gap-2 flex-wrap">
+            <span className="text-base font-bold text-slate-900 truncate max-w-[160px]" title={thisPcTerminal?.label || 'Este Navegador'}>
+              {thisPcTerminal ? formatDeviceName(thisPcTerminal) : 'Este Equipo'}
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-[10px] font-bold">
+              Esta PC
+            </span>
+          </div>
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+            <code className="text-[11px] font-mono text-slate-600 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200 truncate">
+              {currentSerial.slice(0, 14)}…{currentSerial.slice(-4)}
+            </code>
+            <button
+              type="button"
+              onClick={() => handleCopySerial(currentSerial)}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-indigo-600 transition cursor-pointer shrink-0"
+              title="Copiar serial completo"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* KPI 4: Posibles Duplicados / Limpieza */}
+        <div className="bg-white rounded-2xl p-5 border border-slate-200/90 shadow-2xs flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-500">Duplicados y Limpieza</span>
+            <Trash2 className={`w-4 h-4 ${totalCleanupSuggestions > 0 ? 'text-amber-500' : 'text-emerald-500'}`} />
+          </div>
+          <div className="mt-3">
+            <div className="text-base font-bold text-slate-900 leading-snug">
+              {totalCleanupSuggestions > 0
+                ? `${totalCleanupSuggestions} registro${totalCleanupSuggestions === 1 ? '' : 's'} por revisar`
+                : 'Panel limpio'}
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {duplicateTerminalIds.size > 0
+                ? `${duplicateTerminalIds.size} posible(s) duplicado(s) · ${purgeCounts.revokedReplaced} inactivo(s)`
+                : `${purgeCounts.revokedReplaced} revocado(s) · ${purgeCounts.stalePending} pendiente(s) viejo(s)`}
+            </p>
+          </div>
+          <div className="mt-4 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setPurgeModalOpen(true)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 hover:underline cursor-pointer"
+            >
+              <span>Revisar y limpiar</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* ─── 3. BANDEJA PRIORITARIA DE PENDIENTES (Banner Ámbar Stitch MCP) ─── */}
+      {pendingTerminals.length > 0 && (
+        <section className="bg-amber-50/90 border border-amber-200/90 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
+              </span>
+              <h3 className="text-sm font-bold text-amber-950">
+                Solicitudes Pendientes de Aprobación ({pendingTerminals.length})
+              </h3>
+            </div>
+            <span className="text-[11px] font-medium text-amber-800">
+              Aprueba solo equipos reconocidos de tu restaurante
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {pendingTerminals.map((t) => {
+              const plat = parsePlatform(t.os_info);
+              return (
+                <div
+                  key={t.id}
+                  className="bg-white/95 rounded-xl p-3.5 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-amber-100/80 text-amber-700 flex items-center justify-center shrink-0">
+                      {plat.isMobile ? <Smartphone className="w-5 h-5" /> : <Monitor className="w-5 h-5" />}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-sm text-slate-900 truncate">
+                          {formatDeviceName(t)}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">
+                          {plat.label}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10px] font-bold uppercase">
+                          {t.terminal_type === 'kds' ? 'KDS' : 'POS'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5 font-mono">
+                        IP {t.ip_address || 'Local'} · Solicitado {timeAgo(t.first_seen_at)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openApproveModal(t)}
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-2xs transition cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>Aprobar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRejectTerminal(t)}
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold transition cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Rechazar</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* ─── 4. TABLA Y FILTROS DE DISPOSITIVOS Y TERMINALES ─── */}
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+        {/* Cabecera + Barra de Filtros */}
+        <div className="p-4 sm:p-5 border-b border-slate-100 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Dispositivos y Terminales</h3>
+              <p className="text-xs text-slate-500">
+                Control de cajas POS, pantallas de cocina (KDS) y dispositivos móviles autorizados
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-3 py-1 rounded-full self-start sm:self-auto tabular-nums">
+              {filteredTerminals.length} de {terminals.length} mostrados
+            </span>
+          </div>
+
+          {/* Pestañas segmentadas con scroll horizontal seguro */}
+          <HorizontalScrollTabs
+            className="bg-slate-100/90 rounded-xl border border-slate-200/80 overflow-hidden w-full sm:w-fit max-w-full"
+            innerClassName="flex items-center gap-1 p-1"
+            fadeFrom="from-slate-100"
+            ariaLabel="Filtrar terminales por estado"
+          >
+            {[
+              { id: 'all', label: 'Todas', count: terminals.length },
+              { id: 'online', label: 'En línea', count: onlineTerminals.length, dot: 'bg-emerald-500' },
+              { id: 'pending', label: 'Pendientes', count: pendingTerminals.length, dot: pendingTerminals.length > 0 ? 'bg-amber-500' : null },
+              { id: 'active', label: 'Activas', count: activeTerminals.length },
+              { id: 'inactive', label: 'Revocadas / Inactivas', count: inactiveTerminals.length },
+            ].map((tab) => {
+              const active = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition cursor-pointer ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                  }`}
+                >
+                  {tab.dot && <span className={`w-1.5 h-1.5 rounded-full ${tab.dot}`} />}
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                      active ? 'bg-indigo-50 text-indigo-700' : 'bg-slate-200/80 text-slate-600'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </HorizontalScrollTabs>
+
+          {/* Buscador + Selectores de Tipo y Plataforma */}
+          <div className="flex flex-col md:flex-row gap-2.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Buscar por nombre, IP, serial o plataforma (iPhone, Windows, Android)..."
+                className="w-full pl-10 pr-9 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               )}
             </div>
-            {activeLic ? (
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                  <span className="text-lg font-black text-slate-900 tracking-tight">Licencia Activa</span>
-                </div>
-                <p className="text-xs text-slate-600 pt-1">
-                  Vigencia: <span className="font-bold text-slate-800">{fmtDate(activeLic.valid_until)}</span>
-                </p>
-                <p className="text-[11px] text-slate-500">
-                  Gracia offline: {activeLic.offline_grace_days} días protegidos
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-1 text-amber-700">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-5 h-5" />
-                  <span className="font-bold">Sin Licencia Activa</span>
-                </div>
-                <p className="text-xs text-slate-500">Genera una licencia para autorizar terminales.</p>
-              </div>
-            )}
-          </div>
-          <div className="pt-4 mt-2 border-t border-slate-100 flex items-center justify-between">
-            <button
-              onClick={() => setModalNewLicense(true)}
-              className="text-xs text-indigo-600 hover:text-indigo-800 flex items-center gap-1 font-bold transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" /> Nueva Licencia
-            </button>
-            {activeLic && (
-              <button
-                onClick={() => handleRevokeLicense(activeLic.id)}
-                className="text-[11px] text-red-600/80 hover:text-red-700 font-semibold transition cursor-pointer"
+
+            <div className="flex items-center gap-2">
+              <select
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value)}
+                className="flex-1 md:w-36 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+                aria-label="Filtrar por tipo de terminal"
               >
-                Revocar
-              </button>
-            )}
-          </div>
-        </div>
+                <option value="all">Tipo: Todos</option>
+                <option value="pos">POS (Caja)</option>
+                <option value="kds">KDS (Cocina)</option>
+              </select>
 
-        {/* Card 2: Cupo de Terminales */}
-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                Cupo de Terminales
-              </span>
-              <Monitor className="w-4 h-4 text-slate-400" />
-            </div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold text-slate-900">{activeTerminalsCount}</span>
-              <span className="text-sm font-medium text-slate-400">
-                de {activeLic?.max_terminals === 0 ? '∞ ilimitadas' : (activeLic?.max_terminals ?? 0)}
-              </span>
-            </div>
-            {/* Barra de progreso si tiene límite numérico */}
-            {activeLic && activeLic.max_terminals > 0 && (
-              <div className="mt-3">
-                <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      quotaPercent >= 90 ? 'bg-red-500' : quotaPercent >= 70 ? 'bg-amber-500' : 'bg-emerald-500'
-                    }`}
-                    style={{ width: `${quotaPercent}%` }}
-                  />
-                </div>
-                <div className="flex justify-between text-[11px] text-slate-400 mt-1">
-                  <span>{quotaPercent}% utilizado</span>
-                  <span>{activeLic.max_terminals - activeTerminalsCount} libres</span>
-                </div>
-              </div>
-            )}
-            {activeLic && activeLic.max_terminals === 0 && (
-              <p className="text-xs text-emerald-600 font-medium mt-2 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" /> Plan sin restricción de dispositivos
-              </p>
-            )}
-          </div>
-          <div className="pt-3 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between">
-            <span>Pendientes por autorizar:</span>
-            <span className={`font-bold px-2 py-0.5 rounded-full ${
-              pendingTerminalsCount > 0 ? 'bg-amber-100 text-amber-800 animate-pulse' : 'bg-slate-100 text-slate-600'
-            }`}>
-              {pendingTerminalsCount}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3: Esta PC (Terminal Local / Servidor) */}
-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                Esta Terminal (PC Actual)
-              </span>
-              <Laptop className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="font-bold text-slate-800 text-sm truncate">Servidor / Permitido</span>
-            </div>
-            <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-100 font-mono text-[11px] text-slate-600 break-all select-all flex items-center justify-between">
-              <span>{currentSerial.slice(0, 20)}…</span>
-              <button
-                onClick={() => handleCopySerial(currentSerial)}
-                className="text-indigo-600 hover:text-indigo-800 p-1 hover:bg-white rounded transition"
-                title="Copiar serial completo de esta PC"
+              <select
+                value={platformFilter}
+                onChange={(e) => setPlatformFilter(e.target.value)}
+                className="flex-1 md:w-44 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+                aria-label="Filtrar por plataforma"
               >
-                <Copy className="w-3.5 h-3.5" />
-              </button>
+                <option value="all">Plataforma: Todas</option>
+                <option value="windows">Windows</option>
+                <option value="ios">iPhone / iPad</option>
+                <option value="android">Android</option>
+                <option value="mac">macOS</option>
+                <option value="linux">Linux</option>
+              </select>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold whitespace-nowrap transition cursor-pointer"
+                >
+                  Limpiar
+                </button>
+              )}
             </div>
           </div>
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-            <span className="text-emerald-700 font-medium flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" /> Bypass Localhost Activo
-            </span>
-            <span className="text-[10px] text-slate-400">Siempre autorizado</span>
-          </div>
         </div>
 
-        {/* Card 4: Seguridad y Auditoría */}
-        <div className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                Auditoría y Red
-              </span>
-              <History className="w-4 h-4 text-slate-400" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-bold text-slate-800">
-                {terminals.length} Dispositivos Registrados
-              </p>
-              <p className="text-xs text-slate-500">
-                Últimas {audit.length} acciones de seguridad registradas
-              </p>
-            </div>
-          </div>
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-            <button
-              onClick={() => setShowAuditModal(true)}
-              className="text-xs text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1 transition"
-            >
-              <History className="w-3.5 h-3.5" /> Ver Historial
-            </button>
-            <button
-              onClick={() => loadData(true)}
-              disabled={refreshing}
-              className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition"
-              title="Sincronizar datos"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin text-indigo-600' : ''}`} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* ── BARRA DE BÚSQUEDA Y FILTROS ── */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
-        {/* Filtros por pestaña */}
-        <div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">
-          <button
-            onClick={() => setStatusFilter('all')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 ${
-              statusFilter === 'all'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Todas ({terminals.length})
-          </button>
-          <button
-            onClick={() => setStatusFilter('pending')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 flex items-center gap-1.5 ${
-              statusFilter === 'pending'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'text-amber-800 bg-amber-50 hover:bg-amber-100'
-            }`}
-          >
-            Pendientes
-            {pendingTerminalsCount > 0 && (
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                statusFilter === 'pending' ? 'bg-white text-amber-700' : 'bg-amber-600 text-white'
-              }`}>
-                {pendingTerminalsCount}
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => setStatusFilter('active')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 ${
-              statusFilter === 'active'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-emerald-800 bg-emerald-50 hover:bg-emerald-100'
-            }`}
-          >
-            Activas ({activeTerminalsCount})
-          </button>
-          <button
-            onClick={() => setStatusFilter('history')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition shrink-0 ${
-              statusFilter === 'history'
-                ? 'bg-slate-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Historial / Inactivas ({terminals.filter((t) => !['pending', 'active'].includes(t.status)).length})
-          </button>
-        </div>
-
-        {/* Buscador */}
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por nombre, serial, IP..."
-            className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 transition outline-none"
-          />
-          {searchTerm && (
-            <button
-              onClick={() => setSearchTerm('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* ── TABLA PRINCIPAL DE DISPOSITIVOS ── */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">Dispositivos y Terminales</h3>
-            <p className="text-xs text-slate-500">
-              Control de hardware, pantallas de cocina (KDS) y cajas POS autorizadas
-            </p>
-          </div>
-          <span className="text-xs font-semibold text-slate-400">
-            {filteredTerminals.length} mostrado{filteredTerminals.length === 1 ? '' : 's'}
-          </span>
-        </div>
-
+        {/* Estado vacío */}
         {filteredTerminals.length === 0 ? (
-          <div className="p-12 text-center">
-            <Monitor className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-            <p className="text-sm font-semibold text-slate-700">No se encontraron terminales</p>
-            <p className="text-xs text-slate-400 mt-1">
-              {searchTerm ? 'Prueba con otros términos de búsqueda.' : 'No hay terminales bajo este filtro.'}
+          <div className="py-14 px-6 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+              <Monitor className="w-6 h-6" />
+            </div>
+            <p className="text-sm font-semibold text-slate-800">
+              {hasActiveFilters ? 'No hay terminales con estos filtros' : 'Aún no hay terminales registradas'}
             </p>
+            <p className="text-xs text-slate-500 mt-1">
+              {hasActiveFilters
+                ? 'Prueba limpiar los filtros o cambiar el texto de búsqueda.'
+                : 'Las nuevas terminales aparecerán aquí únicamente cuando soliciten acceso.'}
+            </p>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="mt-4 px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition cursor-pointer"
+              >
+                Limpiar filtros
+              </button>
+            )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] text-left text-xs">
-              <thead className="bg-slate-50/75 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                <tr>
-                  <th className="px-6 py-3.5">Dispositivo</th>
-                  <th className="px-6 py-3.5">Identificador (Serial)</th>
-                  <th className="px-6 py-3.5">Red & IP</th>
-                  <th className="px-6 py-3.5">Última Actividad</th>
-                  <th className="px-6 py-3.5">Estado</th>
-                  <th className="px-6 py-3.5 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {filteredTerminals.map((t) => {
-                  const isThisPC = t.serial === currentSerial;
-                  const recent = isRecentHeartbeat(t.last_seen_at);
+          <>
+            {/* ── Vista Desktop (Tabla limpia estilo Stitch) ── */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-5">Dispositivo</th>
+                    <th className="py-3 px-4">Identificador</th>
+                    <th className="py-3 px-4">Red y Conexión</th>
+                    <th className="py-3 px-4">Última Actividad</th>
+                    <th className="py-3 px-4">Estado</th>
+                    <th className="py-3 px-5 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {filteredTerminals.map((t) => {
+                    const isThisPC = t.serial === currentSerial;
+                    const onlineNow = isTerminalOnline(t);
+                    const plat = parsePlatform(t.os_info);
+                    const isDup = duplicateTerminalIds.has(t.id) && !isThisPC;
+                    const stMeta = STATUS_META[t.status] || STATUS_META.revoked;
 
-                  return (
-                    <tr
-                      key={t.id}
-                      className={`hover:bg-slate-50/70 transition-colors ${
-                        isThisPC ? 'bg-indigo-50/20' : ''
-                      }`}
-                    >
-                      {/* Dispositivo y Tipo */}
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                            t.terminal_type === 'kds'
-                              ? 'bg-amber-100 text-amber-700'
-                              : 'bg-indigo-100 text-indigo-700'
-                          }`}>
-                            {t.terminal_type === 'kds' ? (
-                              <Utensils className="w-4 h-4" />
-                            ) : (
-                              <Monitor className="w-4 h-4" />
-                            )}
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-900 text-sm">
-                                {t.label || (isThisPC ? 'Servidor Principal' : `Terminal #${t.id}`)}
-                              </span>
-                              {isThisPC && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700 border border-indigo-200">
-                                  <Sparkles className="w-2.5 h-2.5" /> Esta PC
-                                </span>
+                    return (
+                      <tr
+                        key={t.id}
+                        className={`hover:bg-slate-50/80 transition-colors ${isThisPC ? 'bg-indigo-50/25' : ''}`}
+                      >
+                        {/* Dispositivo */}
+                        <td className="py-3.5 px-5">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                                isThisPC
+                                  ? 'bg-indigo-50 text-indigo-600 border-indigo-200/70'
+                                  : t.terminal_type === 'kds'
+                                    ? 'bg-orange-50 text-orange-600 border-orange-200/70'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200/70'
+                              }`}
+                            >
+                              {t.terminal_type === 'kds' ? (
+                                <Utensils className="w-4 h-4" />
+                              ) : plat.isMobile ? (
+                                <Smartphone className="w-4 h-4" />
+                              ) : (
+                                <Monitor className="w-4 h-4" />
                               )}
                             </div>
-                            <span className="text-[11px] text-slate-400 font-medium capitalize">
-                              {t.terminal_type === 'kds' ? 'Pantalla de Cocina (KDS)' : 'Punto de Venta (POS)'}
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-semibold text-slate-900 text-sm">
+                                  {formatDeviceName(t)}
+                                </span>
+                                {isThisPC && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">
+                                    <Sparkles className="w-2.5 h-2.5" /> Esta PC
+                                  </span>
+                                )}
+                                {isDup && (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200"
+                                    title="Misma IP y plataforma que otro equipo más reciente"
+                                  >
+                                    Posible duplicado
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                                <span>{t.terminal_type === 'kds' ? 'Pantalla Cocina (KDS)' : 'Punto de Venta (POS)'}</span>
+                                <span>·</span>
+                                <span>#{t.id}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Identificador */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex flex-col items-start gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleCopySerial(t.serial)}
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200/80 text-slate-700 font-mono text-[11px] transition cursor-pointer"
+                              title={`Copiar serial: ${t.serial}`}
+                            >
+                              <span>{t.serial.slice(0, 14)}…</span>
+                              <Copy className="w-3 h-3 text-slate-400" />
+                            </button>
+                            <span className="text-[11px] text-slate-500 font-medium">{plat.label}</span>
+                          </div>
+                        </td>
+
+                        {/* Red y Conexión */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-center gap-1.5 font-mono text-xs text-slate-800">
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  onlineNow ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'
+                                }`}
+                              />
+                              <span>{t.ip_address || '—'}</span>
+                            </div>
+                            <span
+                              className={`text-[11px] font-medium ${
+                                onlineNow ? 'text-emerald-600' : 'text-slate-400'
+                              }`}
+                            >
+                              {onlineNow ? 'En línea ahora' : 'Desconectada'}
                             </span>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* Identificador / Serial */}
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-1.5 font-mono text-[11px] text-slate-600 bg-slate-100/70 px-2 py-1 rounded-lg w-fit">
-                          <span>{t.serial.slice(0, 16)}…</span>
-                          <button
-                            onClick={() => handleCopySerial(t.serial)}
-                            className="text-slate-400 hover:text-indigo-600 p-0.5"
-                            title="Copiar serial completo"
-                          >
-                            <Copy className="w-3 h-3" />
-                          </button>
-                        </div>
-                        {t.os_info ? (
-                          <p className="text-[10px] text-slate-400 mt-1 truncate max-w-[180px]" title={t.os_info}>
-                            {t.os_info.split('|')[0]?.trim()}
-                          </p>
-                        ) : t.hostname && !/^[A-Za-z0-9+/=]{20,}$/.test(t.hostname) ? (
-                          <p className="text-[10px] text-slate-400 mt-1 truncate max-w-[180px]" title={t.hostname}>
-                            Host: {t.hostname.slice(0, 24)}
-                          </p>
-                        ) : null}
-                      </td>
+                        {/* Última Actividad */}
+                        <td className="py-3.5 px-4">
+                          <div className="text-xs font-semibold text-slate-800">
+                            {timeAgo(t.last_seen_at || t.first_seen_at)}
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-0.5">
+                            {fmtActivityDate(t.last_seen_at || t.first_seen_at)}
+                          </div>
+                        </td>
 
-                      {/* Red & IP */}
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-1.5">
+                        {/* Estado */}
+                        <td className="py-3.5 px-4">
                           <span
-                            className={`w-2 h-2 rounded-full ${
-                              recent ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'
-                            }`}
-                            title={recent ? 'En línea' : 'Inactiva / Sin latido reciente'}
-                          />
-                          <span className="font-mono text-slate-700">{t.ip_address || '—'}</span>
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border ${stMeta.badgeClass}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full ${stMeta.dotClass}`} />
+                            {stMeta.label}
+                          </span>
+                        </td>
+
+                        {/* Acciones */}
+                        <td className="py-3.5 px-5 text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {t.status === 'pending' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openApproveModal(t)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer"
+                                >
+                                  Aprobar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRejectTerminal(t)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold transition cursor-pointer"
+                                >
+                                  Rechazar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTerminal(t)}
+                                  title="Eliminar solicitud"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </>
+                            )}
+
+                            {t.status === 'active' && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModal(t)}
+                                  title="Editar nombre o tipo"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                                >
+                                  <Edit2 className="w-4 h-4" />
+                                </button>
+                                {!isThisPC && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleReplaceTerminal(t)}
+                                      className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition cursor-pointer"
+                                    >
+                                      Reemplazar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => openRevokeModal(t)}
+                                      title="Revocar acceso"
+                                      className="p-1.5 rounded-lg text-rose-500 hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
+                                    >
+                                      <ShieldOff className="w-4 h-4" />
+                                    </button>
+                                  </>
+                                )}
+                              </>
+                            )}
+
+                            {(t.status === 'revoked' || t.status === 'replaced') && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => openApproveModal(t)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold transition cursor-pointer"
+                                >
+                                  Reactivar
+                                </button>
+                                {!isThisPC && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTerminal(t)}
+                                    title="Eliminar permanentemente"
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* ── Vista Móvil (Tarjetas optimizadas) ── */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredTerminals.map((t) => {
+                const isThisPC = t.serial === currentSerial;
+                const onlineNow = isTerminalOnline(t);
+                const plat = parsePlatform(t.os_info);
+                const isDup = duplicateTerminalIds.has(t.id) && !isThisPC;
+                const stMeta = STATUS_META[t.status] || STATUS_META.revoked;
+
+                return (
+                  <div key={t.id} className={`p-4 space-y-3 ${isThisPC ? 'bg-indigo-50/25' : ''}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+                          {t.terminal_type === 'kds' ? (
+                            <Utensils className="w-4 h-4" />
+                          ) : plat.isMobile ? (
+                            <Smartphone className="w-4 h-4" />
+                          ) : (
+                            <Monitor className="w-4 h-4" />
+                          )}
                         </div>
-                        <p className="text-[10px] text-slate-400 mt-0.5">
-                          {recent ? 'En línea ahora' : 'Desconectada'}
-                        </p>
-                      </td>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-sm text-slate-900 truncate">
+                              {formatDeviceName(t)}
+                            </span>
+                            {isThisPC && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-100 text-indigo-700">
+                                Esta PC
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-500">
+                            {plat.label} · {t.terminal_type === 'kds' ? 'KDS' : 'POS'} · #{t.id}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${stMeta.badgeClass}`}
+                      >
+                        <span className={`w-1.5 h-1.5 rounded-full ${stMeta.dotClass}`} />
+                        {stMeta.label}
+                      </span>
+                    </div>
 
-                      {/* Última Actividad */}
-                      <td className="px-6 py-4">
-                        <p className="text-slate-800 font-medium">{timeAgo(t.last_seen_at)}</p>
-                        <p className="text-[10px] text-slate-400">{fmtDate(t.last_seen_at)}</p>
-                      </td>
+                    {isDup && (
+                      <div className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 inline-flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span>Posible duplicado (misma IP y dispositivo)</span>
+                      </div>
+                    )}
 
-                      {/* Estado */}
-                      <td className="px-6 py-4">
-                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                          t.status === 'active'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : t.status === 'pending'
-                            ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                            : t.status === 'revoked'
-                            ? 'bg-red-50 text-red-700 border border-red-200'
-                            : 'bg-slate-100 text-slate-600 border border-slate-200'
-                        }`}>
-                          {t.status === 'active' && <CheckCircle2 className="w-3 h-3" />}
-                          {t.status === 'pending' && <Clock className="w-3 h-3" />}
-                          {t.status === 'revoked' && <ShieldOff className="w-3 h-3" />}
-                          {t.status === 'replaced' && <RotateCcw className="w-3 h-3" />}
-                          <span className="capitalize">{t.status === 'replaced' ? 'Reemplazada' : t.status}</span>
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                      <div>
+                        <span className="text-[10px] text-slate-400 uppercase font-bold block">Red & IP</span>
+                        <span className="font-mono text-slate-700 flex items-center gap-1 mt-0.5">
+                          <span className={`w-1.5 h-1.5 rounded-full ${onlineNow ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                          {t.ip_address || '—'}
                         </span>
-                      </td>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-slate-400 uppercase font-bold block">Actividad</span>
+                        <span className="text-slate-700 font-medium block mt-0.5">
+                          {timeAgo(t.last_seen_at || t.first_seen_at)}
+                        </span>
+                      </div>
+                    </div>
 
-                      {/* Acciones */}
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {t.status === 'pending' && (
-                            <>
-                              <button
-                                onClick={() => openApproveModal(t)}
-                                disabled={actionBusy}
-                                className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1 shadow-sm transition active:scale-95"
-                                title="Aprobar acceso a esta terminal"
-                              >
-                                <Check className="w-3.5 h-3.5" /> Aprobar
-                              </button>
-                              <button
-                                onClick={() => handleRejectTerminal(t)}
-                                disabled={actionBusy}
-                                className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold px-2.5 py-1.5 rounded-xl text-xs flex items-center gap-1 transition active:scale-95"
-                                title="Rechazar solicitud de acceso"
-                              >
-                                <X className="w-3.5 h-3.5" /> Rechazar
-                              </button>
-                            </>
-                          )}
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleCopySerial(t.serial)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-slate-600 font-mono text-[11px] cursor-pointer"
+                      >
+                        <span>{t.serial.slice(0, 10)}…</span>
+                        <Copy className="w-3 h-3" />
+                      </button>
 
-                          {t.status === 'active' && (
-                            <>
-                              <button
-                                onClick={() => openEditModal(t)}
-                                disabled={actionBusy}
-                                className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-slate-100 rounded-lg transition"
-                                title="Renombrar o cambiar tipo (POS / KDS)"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                onClick={() => handleReplaceTerminal(t)}
-                                disabled={actionBusy}
-                                className="px-2 py-1 text-slate-600 hover:bg-slate-100 border border-slate-200 rounded-lg text-xs transition"
-                                title="Reemplazar dispositivo (libera cupo)"
-                              >
-                                Reemplazar
-                              </button>
-                              <button
-                                onClick={() => openRevokeModal(t)}
-                                disabled={actionBusy}
-                                className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-lg transition"
-                                title="Revocar permiso"
-                              >
-                                <ShieldOff className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-
-                          {['revoked', 'replaced'].includes(t.status) && (
+                      <div className="flex items-center gap-1.5">
+                        {t.status === 'pending' && (
+                          <>
                             <button
+                              type="button"
                               onClick={() => openApproveModal(t)}
-                              disabled={actionBusy}
-                              className="text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 px-2.5 py-1 rounded-lg text-xs font-medium transition"
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer"
                             >
-                              Re-aprobar
+                              Aprobar
                             </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                            <button
+                              type="button"
+                              onClick={() => handleRejectTerminal(t)}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                            >
+                              Rechazar
+                            </button>
+                          </>
+                        )}
+                        {t.status === 'active' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(t)}
+                              className="p-2 rounded-lg bg-slate-100 text-slate-700 cursor-pointer"
+                              title="Editar"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            {!isThisPC && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleReplaceTerminal(t)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
+                                >
+                                  Reemplazar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openRevokeModal(t)}
+                                  className="p-2 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"
+                                  title="Revocar"
+                                >
+                                  <ShieldOff className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            )}
+                          </>
+                        )}
+                        {(t.status === 'revoked' || t.status === 'replaced') && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openApproveModal(t)}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold cursor-pointer"
+                            >
+                              Reactivar
+                            </button>
+                            {!isThisPC && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTerminal(t)}
+                                className="p-2 rounded-lg bg-rose-50 text-rose-600 cursor-pointer"
+                                title="Eliminar"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+
+        {/* Pie sutil con opción de revocar licencia activa */}
+        {activeLic && (
+          <div className="px-5 py-3 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>
+              Licencia activa #{activeLic.id} · Creada {fmtLicenseDate(activeLic.created_at)}
+            </span>
+            <button
+              type="button"
+              onClick={handleRevokeLicense}
+              className="text-rose-600 hover:text-rose-700 font-semibold hover:underline cursor-pointer"
+            >
+              Revocar licencia actual
+            </button>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* ── MODAL APROBAR TERMINAL ── */}
-      {approveModal && (
+      {/* ─── MODAL: LIMPIAR TERMINALES OBSOLETAS / DUPLICADAS ─── */}
+      {purgeModalOpen && (
         <SettingsModal
-          onClose={() => setApproveModal(null)}
-          title="Aprobar Terminal"
-          subtitle="Autorizar acceso al sistema POS / Cocina"
-          isDirty={Boolean(approveForm.label?.trim())}
+          onClose={() => setPurgeModalOpen(false)}
+          title="Limpiar Terminales Obsoletas"
+          subtitle="Elimina registros antiguos o duplicados sin afectar tu equipo actual"
           disabled={actionBusy}
           maxWidth="sm:max-w-md"
-          bodyClassName="p-5 sm:p-6 space-y-4"
           footer={({ requestClose }) => (
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={requestClose}
                 disabled={actionBusy}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handlePurgeSubmit}
+                disabled={actionBusy || selectedPurgeCount === 0}
+                className="flex-1 py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
+              >
+                {actionBusy ? 'Limpiando...' : `Eliminar (${selectedPurgeCount})`}
+              </button>
+            </div>
+          )}
+        >
+          <div className="space-y-3">
+            <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer hover:bg-slate-50 transition">
+              <input
+                type="checkbox"
+                checked={purgeOptions.includeRevokedReplaced}
+                onChange={(e) =>
+                  setPurgeOptions((p) => ({ ...p, includeRevokedReplaced: e.target.checked }))
+                }
+                className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-slate-900">Revocadas y Reemplazadas</span>
+                  <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-xs font-bold tabular-nums">
+                    {purgeCounts.revokedReplaced}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Equipos bloqueados o ya sustituidos que solo ocupan espacio visual.
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 cursor-pointer hover:bg-slate-50 transition">
+              <input
+                type="checkbox"
+                checked={purgeOptions.includeStalePending}
+                onChange={(e) =>
+                  setPurgeOptions((p) => ({ ...p, includeStalePending: e.target.checked }))
+                }
+                className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-slate-900">Pendientes abandonadas (+24 h)</span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold tabular-nums">
+                    {purgeCounts.stalePending}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Solicitudes de acceso antiguas que nunca fueron aprobadas.
+                </p>
+              </div>
+            </label>
+
+            <label className="flex items-start gap-3 p-3.5 rounded-xl border border-amber-200 bg-amber-50/50 cursor-pointer hover:bg-amber-50 transition">
+              <input
+                type="checkbox"
+                checked={purgeOptions.includeInactiveActive}
+                onChange={(e) =>
+                  setPurgeOptions((p) => ({ ...p, includeInactiveActive: e.target.checked }))
+                }
+                className="mt-0.5 rounded border-amber-300 text-amber-600 focus:ring-amber-500"
+              />
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-amber-950">Activas sin conexión (+30 días)</span>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-200/70 text-amber-900 text-xs font-bold tabular-nums">
+                    {purgeCounts.inactiveActive}
+                  </span>
+                </div>
+                <p className="text-xs text-amber-800 mt-0.5">
+                  Desmarcado por defecto para no borrar cajas o tablets de respaldo sin querer.
+                </p>
+              </div>
+            </label>
+
+            <p className="text-[11px] text-slate-400 pt-1">
+              Tu equipo actual (<strong>Esta PC</strong>) siempre queda protegido y nunca se eliminará.
+            </p>
+          </div>
+        </SettingsModal>
+      )}
+
+      {/* ─── MODAL: APROBAR / REACTIVAR TERMINAL ─── */}
+      {approveModal && (
+        <SettingsModal
+          onClose={() => setApproveModal(null)}
+          title={approveModal.status === 'pending' ? 'Aprobar Terminal' : 'Reactivar Terminal'}
+          subtitle={`IP ${approveModal.ip_address || 'Local'} · ${parsePlatform(approveModal.os_info).label}`}
+          disabled={actionBusy}
+          maxWidth="sm:max-w-md"
+          footer={({ requestClose }) => (
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={requestClose}
+                disabled={actionBusy}
+                className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                form="license-approve-form"
+                form="approve-terminal-form"
                 disabled={actionBusy || !approveForm.label.trim()}
-                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
               >
-                {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                Confirmar Aprobación
+                {actionBusy ? 'Autorizando...' : 'Confirmar y Autorizar'}
               </button>
             </div>
           )}
         >
-          <form id="license-approve-form" onSubmit={handleApproveSubmit} className="space-y-4">
+          <form id="approve-terminal-form" onSubmit={handleApproveSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Nombre o Alias del Dispositivo
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Nombre descriptivo</label>
               <input
                 type="text"
-                required
                 value={approveForm.label}
-                onChange={(e) => setApproveForm({ ...approveForm, label: e.target.value })}
-                placeholder="Ej: Caja Principal, Barra, Tablet Terraza 1"
-                className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 outline-none transition"
+                onChange={(e) => setApproveForm((f) => ({ ...f, label: e.target.value }))}
+                placeholder="Ej. Caja Principal, Tablet Terraza, KDS Cocina"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500"
+                required
               />
             </div>
-
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Tipo de Función
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setApproveForm({ ...approveForm, terminal_type: 'pos' })}
-                  className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
-                    approveForm.terminal_type === 'pos'
-                      ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 font-bold'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Monitor className="w-4 h-4 text-indigo-600 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold">Punto de Venta</p>
-                    <p className="text-[10px] text-slate-400">Mesas y cobros</p>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setApproveForm({ ...approveForm, terminal_type: 'kds' })}
-                  className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
-                    approveForm.terminal_type === 'kds'
-                      ? 'border-amber-600 bg-amber-50/50 text-amber-900 font-bold'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Utensils className="w-4 h-4 text-amber-600 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold">Cocina (KDS)</p>
-                    <p className="text-[10px] text-slate-400">Comandas en vivo</p>
-                  </div>
-                </button>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Tipo de equipo</label>
+              <div className="grid grid-cols-2 gap-2.5">
+                {[
+                  { id: 'pos', label: 'Punto de Venta (POS)', icon: Monitor },
+                  { id: 'kds', label: 'Pantalla Cocina (KDS)', icon: Utensils },
+                ].map((opt) => {
+                  const Icon = opt.icon;
+                  const active = approveForm.terminal_type === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setApproveForm((f) => ({ ...f, terminal_type: opt.id }))}
+                      className={`p-3 rounded-xl border text-left flex items-center gap-2 text-xs font-semibold transition cursor-pointer ${
+                        active
+                          ? 'bg-indigo-50 border-indigo-500 text-indigo-800'
+                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-            </div>
-
-            <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 space-y-1 text-[11px] text-slate-500">
-              <p className="break-all">
-                <strong>Serial:</strong> <span className="font-mono">{approveModal.serial}</span>
-              </p>
-              <p>
-                <strong>Dirección IP:</strong> <span className="font-mono">{approveModal.ip_address || '—'}</span>
-              </p>
             </div>
           </form>
         </SettingsModal>
       )}
 
-      {/* ── MODAL EDITAR TERMINAL ── */}
+      {/* ─── MODAL: EDITAR TERMINAL ─── */}
       {editTerminalModal && (
         <SettingsModal
           onClose={() => setEditTerminalModal(null)}
-          title="Editar Dispositivo"
-          subtitle="Modificar nombre o cambiar función"
+          title="Editar Terminal"
+          subtitle={`Serial ${editTerminalModal.serial.slice(0, 16)}…`}
           isDirty={
             editForm.label !== (editTerminalModal.label || '') ||
             editForm.terminal_type !== (editTerminalModal.terminal_type || 'pos')
           }
           disabled={actionBusy}
           maxWidth="sm:max-w-md"
-          bodyClassName="p-5 sm:p-6 space-y-4"
           footer={({ requestClose }) => (
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={requestClose}
                 disabled={actionBusy}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                form="license-edit-form"
+                form="edit-terminal-form"
                 disabled={actionBusy || !editForm.label.trim()}
-                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
               >
-                {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                Guardar Cambios
+                {actionBusy ? 'Guardando...' : 'Guardar Cambios'}
               </button>
             </div>
           )}
         >
-          <form id="license-edit-form" onSubmit={handleEditSubmit} className="space-y-4">
+          <form id="edit-terminal-form" onSubmit={handleEditSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Nombre / Alias
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Nombre de la terminal</label>
               <input
                 type="text"
-                required
                 value={editForm.label}
-                onChange={(e) => setEditForm({ ...editForm, label: e.target.value })}
-                className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition"
+                onChange={(e) => setEditForm((f) => ({ ...f, label: e.target.value }))}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-indigo-500"
+                required
               />
             </div>
-
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Tipo de Función
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditForm({ ...editForm, terminal_type: 'pos' })}
-                  className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
-                    editForm.terminal_type === 'pos'
-                      ? 'border-indigo-600 bg-indigo-50/50 text-indigo-900 font-bold'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Monitor className="w-4 h-4 text-indigo-600 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold">Punto de Venta</p>
-                    <p className="text-[10px] text-slate-400">Mesas y cobros</p>
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditForm({ ...editForm, terminal_type: 'kds' })}
-                  className={`p-3 rounded-xl border text-left transition flex items-center gap-2.5 cursor-pointer ${
-                    editForm.terminal_type === 'kds'
-                      ? 'border-amber-600 bg-amber-50/50 text-amber-900 font-bold'
-                      : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Utensils className="w-4 h-4 text-amber-600 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold">Cocina (KDS)</p>
-                    <p className="text-[10px] text-slate-400">Comandas en vivo</p>
-                  </div>
-                </button>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Tipo de equipo</label>
+              <div className="grid grid-cols-2 gap-2.5">
+                {[
+                  { id: 'pos', label: 'Punto de Venta (POS)', icon: Monitor },
+                  { id: 'kds', label: 'Pantalla Cocina (KDS)', icon: Utensils },
+                ].map((opt) => {
+                  const Icon = opt.icon;
+                  const active = editForm.terminal_type === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setEditForm((f) => ({ ...f, terminal_type: opt.id }))}
+                      className={`p-3 rounded-xl border text-left flex items-center gap-2 text-xs font-semibold transition cursor-pointer ${
+                        active
+                          ? 'bg-indigo-50 border-indigo-500 text-indigo-800'
+                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </form>
         </SettingsModal>
       )}
 
-      {/* ── MODAL REVOCAR TERMINAL ── */}
+      {/* ─── MODAL: REVOCAR TERMINAL ─── */}
       {revokeModal && (
         <SettingsModal
           onClose={() => setRevokeModal(null)}
-          title="¿Revocar Permiso?"
-          subtitle="El dispositivo quedará bloqueado de inmediato"
+          title="Revocar Acceso de Terminal"
+          subtitle={formatDeviceName(revokeModal)}
           isDirty={Boolean(revokeReason.trim())}
           disabled={actionBusy}
           maxWidth="sm:max-w-md"
-          bodyClassName="p-5 sm:p-6 space-y-4"
           footer={({ requestClose }) => (
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={requestClose}
                 disabled={actionBusy}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                form="license-revoke-form"
+                form="revoke-terminal-form"
                 disabled={actionBusy}
-                className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
               >
-                {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldOff className="w-4 h-4" />}
-                Revocar Ahora
+                {actionBusy ? 'Revocando...' : 'Confirmar Revocación'}
               </button>
             </div>
           )}
         >
-          {revokeModal.serial === currentSerial && (
-            <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-800 font-semibold flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-              <span>
-                ATENCIÓN: Estás a punto de revocar la PC en la que te encuentras conectado actualmente.
-              </span>
-            </div>
-          )}
-
-          <p className="text-xs text-slate-600 break-words">
-            Terminal: <strong className="text-slate-900">{revokeModal.label || revokeModal.id}</strong> (Serial: <span className="font-mono text-[11px]">{revokeModal.serial.slice(0, 16)}…</span>)
-          </p>
-
-          <form id="license-revoke-form" onSubmit={handleRevokeSubmit} className="space-y-4">
+          <form id="revoke-terminal-form" onSubmit={handleRevokeSubmit} className="space-y-3">
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Esta terminal perderá acceso inmediatamente en su próximo latido (máximo 25 segundos). Después podrás reactivarla o eliminar su registro.
+            </p>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Motivo de la revocación (opcional)
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Motivo (opcional)</label>
               <input
                 type="text"
                 value={revokeReason}
                 onChange={(e) => setRevokeReason(e.target.value)}
-                placeholder="Ej: Cambio de equipo, extravío, baja de personal"
-                className="w-full text-xs px-3.5 py-2.5 border border-slate-200 rounded-xl focus:border-red-500 focus:ring-2 focus:ring-red-100 outline-none transition"
+                placeholder="Ej. Dispositivo duplicado, tablet extraviada..."
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-rose-500"
               />
             </div>
           </form>
         </SettingsModal>
       )}
 
-      {/* ── MODAL NUEVA LICENCIA (CON PRESETS) ── */}
+      {/* ─── MODAL: NUEVA LICENCIA ─── */}
       {modalNewLicense && (
         <SettingsModal
           onClose={() => setModalNewLicense(false)}
-          title="Activar Nueva Licencia"
-          subtitle="Selecciona un plan o define parámetros a medida"
-          isDirty={Boolean(newLicForm.notes?.trim())}
+          title="Nueva Licencia"
+          subtitle="Las terminales activas migrarán automáticamente a la nueva licencia"
+          isDirty={newLicTouched}
           disabled={actionBusy}
           maxWidth="sm:max-w-lg"
-          bodyClassName="p-5 sm:p-6 space-y-4"
           footer={({ requestClose }) => (
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={requestClose}
                 disabled={actionBusy}
-                className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
-                form="license-new-form"
+                form="new-license-form"
                 disabled={actionBusy}
-                className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-sm font-semibold shadow-sm transition cursor-pointer"
               >
-                {actionBusy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                Crear y Activar
+                {actionBusy ? 'Creando...' : 'Activar Licencia'}
               </button>
             </div>
           )}
         >
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-2">
-              Selecciona un Plan / Preset
-            </label>
+          <form id="new-license-form" onSubmit={handleCreateLicense} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {PRESETS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => handlePresetSelect(p.id)}
-                  className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
-                    selectedPreset === p.id
-                      ? 'border-indigo-600 bg-indigo-50/60 ring-2 ring-indigo-200'
-                      : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <p className="text-xs font-bold text-slate-900">{p.title}</p>
-                  <p className="text-[10px] text-slate-500 mt-0.5">{p.desc}</p>
-                </button>
-              ))}
+              {PRESETS.map((p) => {
+                const active = selectedPreset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => handleSelectPreset(p)}
+                    className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      active
+                        ? 'bg-indigo-50 border-indigo-500 ring-1 ring-indigo-500/30'
+                        : 'bg-white border-slate-200 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="text-xs font-bold text-slate-900">{p.title}</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">{p.desc}</div>
+                  </button>
+                );
+              })}
             </div>
-          </div>
 
-          <form id="license-new-form" onSubmit={handleCreateLicense} className="space-y-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Tipo (Tier)</label>
-                <select
-                  value={newLicForm.tier}
-                  onChange={(e) => setNewLicForm({ ...newLicForm, tier: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none bg-white"
-                >
-                  <option value="standard">Standard (Sin Vencimiento)</option>
-                  <option value="trial">Trial (Evaluación 30 días)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Límite Terminales (0 = ∞)
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Cupo de terminales (0 = ∞)
                 </label>
                 <input
                   type="number"
-                  min="0"
+                  min={0}
                   value={newLicForm.max_terminals}
-                  onChange={(e) => setNewLicForm({ ...newLicForm, max_terminals: e.target.value })}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none"
-                  placeholder="0 = ilimitadas"
+                  onChange={(e) => {
+                    setNewLicTouched(true);
+                    setNewLicForm((f) => ({ ...f, max_terminals: e.target.value }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Días gracia offline</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={newLicForm.offline_grace_days}
+                  onChange={(e) => {
+                    setNewLicTouched(true);
+                    setNewLicForm((f) => ({ ...f, offline_grace_days: e.target.value }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Días de Gracia Offline (Sin Internet)
-              </label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Notas</label>
               <input
-                type="number"
-                min="1"
-                max="60"
-                value={newLicForm.offline_grace_days}
-                onChange={(e) => setNewLicForm({ ...newLicForm, offline_grace_days: e.target.value })}
-                className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Notas / Referencia</label>
-              <textarea
+                type="text"
                 value={newLicForm.notes}
-                onChange={(e) => setNewLicForm({ ...newLicForm, notes: e.target.value })}
-                className="w-full text-xs px-3 py-2 border border-slate-200 rounded-xl outline-none resize-none"
-                rows={2}
+                onChange={(e) => {
+                  setNewLicTouched(true);
+                  setNewLicForm((f) => ({ ...f, notes: e.target.value }));
+                }}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
               />
             </div>
           </form>
         </SettingsModal>
       )}
 
-      {/* ── MODAL HISTORIAL DE AUDITORÍA ── */}
+      {/* ─── MODAL: HISTORIAL DE AUDITORÍA ─── */}
       {showAuditModal && (
         <SettingsModal
           onClose={() => setShowAuditModal(false)}
-          title="Historial y Auditoría de Seguridad"
-          subtitle="Últimos eventos registrados en el subsistema de licencias"
-          isDirty={false}
+          title="Auditoría de Licencias y Terminales"
+          subtitle="Últimos 100 eventos de seguridad y autorización"
           maxWidth="sm:max-w-2xl"
-          bodyClassName="p-5 space-y-2 text-xs"
-          footer={({ requestClose }) => (
-            <div className="text-right">
-              <button
-                type="button"
-                onClick={requestClose}
-                className="w-full sm:w-auto px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition cursor-pointer"
-              >
-                Cerrar
-              </button>
-            </div>
-          )}
         >
           {audit.length === 0 ? (
-            <p className="p-8 text-center text-slate-400">No hay registros de auditoría aún.</p>
+            <p className="text-xs text-slate-500 text-center py-8">Aún no hay eventos registrados.</p>
           ) : (
-            audit.map((a) => (
-              <div
-                key={a.id}
-                className="p-3 rounded-xl bg-slate-50 border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-              >
-                <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <span className="font-mono text-[10px] text-slate-400 shrink-0">
-                    {fmtDate(a.created_at)}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 font-mono text-[11px] font-bold border border-indigo-100 shrink-0">
-                    {a.action}
-                  </span>
-                  <div className="min-w-0 break-words">
-                    <span className="font-semibold text-slate-800">
-                      {a.actor_name || 'Sistema / Auto'}
+            <div className="divide-y divide-slate-100">
+              {audit.map((ev) => (
+                <div key={ev.id} className="py-2.5 flex items-start justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-800">
+                      {AUDIT_LABELS[ev.action] || ev.action}
                     </span>
-                    {a.details && (
-                      <span className="text-slate-500 ml-2 font-mono text-[10px] break-all">
-                        {typeof a.details === 'string' ? a.details : JSON.stringify(a.details)}
-                      </span>
+                    {ev.actor_name && (
+                      <span className="text-slate-500"> · por {ev.actor_name}</span>
+                    )}
+                    {ev.terminal_id && (
+                      <span className="text-slate-400"> · Terminal #{ev.terminal_id}</span>
                     )}
                   </div>
+                  <span className="text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+                    {fmtActivityDate(ev.created_at)}
+                  </span>
                 </div>
-              </div>
-            ))
+              ))}
+            </div>
           )}
         </SettingsModal>
       )}
 
-      {/* ── MODAL GENÉRICO DE CONFIRMACIÓN CON DISEÑO PREMIUM ── */}
+      {/* ─── DIÁLOGO DE CONFIRMACIÓN GENERAL ─── */}
       {confirmDialog && (
         <ConfirmDialog
-          isOpen={Boolean(confirmDialog)}
+          isOpen={true}
           title={confirmDialog.title}
           message={confirmDialog.message}
           itemName={confirmDialog.itemName}
@@ -1311,3 +1977,5 @@ export function LicensesTab() {
     </div>
   );
 }
+
+export default LicensesTab;

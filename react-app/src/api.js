@@ -59,8 +59,13 @@ async function request(endpoint, options = {}) {
   }
 
   const response = await fetch(url, config);
+  const isPublicAuthEndpoint =
+    endpoint.startsWith('/auth/pin-login') ||
+    endpoint.startsWith('/auth/verify-2fa') ||
+    endpoint.startsWith('/license/admin-self-approve') ||
+    endpoint.startsWith('/license/activate-with-code');
   // Validación de status antes de parsear — react-doctor pide esto.
-  if (response.status === 401) {
+  if (response.status === 401 && !isPublicAuthEndpoint) {
     // Auto-logout on session expired without reloading the page in a loop
     tokenStorage.clearAll();
     if (typeof window !== 'undefined') {
@@ -105,6 +110,17 @@ export const api = {
     method: 'POST',
     body: { pin },
   }),
+  verifyLogin2FA: ({ challengeToken, code }) => request('/auth/verify-2fa', {
+    method: 'POST',
+    body: { challengeToken, code },
+  }),
+  auth2fa: {
+    getStatus: () => request('/auth/2fa/status'),
+    beginSetup: () => request('/auth/2fa/setup', { method: 'POST' }),
+    confirmSetup: (code) => request('/auth/2fa/confirm', { method: 'POST', body: { code } }),
+    disable: (code) => request('/auth/2fa/disable', { method: 'POST', body: { code } }),
+    regenerateBackupCodes: (code) => request('/auth/2fa/backup-codes', { method: 'POST', body: { code } }),
+  },
 
   // Bootstrap data
   bootstrap: () => request('/bootstrap'),
@@ -902,22 +918,40 @@ export const api = {
   licenseTerminals: {
     list: (status) => request(`/admin/terminals${status ? `?status=${status}` : ''}`),
     getPendingCount: () => request('/admin/terminals/pending-count'),
-    approve: (id, label) => request(`/admin/terminals/${id}/approve`, { method: 'POST', body: label ? { label } : undefined }),
+    approve: (id, label, terminal_type) =>
+      request(`/admin/terminals/${id}/approve`, {
+        method: 'POST',
+        body: { ...(label ? { label } : {}), ...(terminal_type ? { terminal_type } : {}) },
+      }),
     reject: (id, reason) => request(`/admin/terminals/${id}/reject`, { method: 'POST', body: reason ? { reason } : undefined }),
     update: (id, data) => request(`/admin/terminals/${id}`, { method: 'PUT', body: data }),
     revoke: (id, reason) => request(`/admin/terminals/${id}/revoke`, { method: 'POST', body: reason ? { reason } : undefined }),
     replace: (id) => request(`/admin/terminals/${id}/replace`, { method: 'POST' }),
+    remove: (id) => request(`/admin/terminals/${id}`, { method: 'DELETE' }),
+    purge: (options) => request('/admin/terminals/purge', { method: 'POST', body: options }),
   },
   licenseAudit: {
     list: (limit = 50) => request(`/admin/license-audit?limit=${limit}`),
   },
-  // Bootstrap: el admin mete su PIN en la pantalla de "Esperando aprobación"
-  // para auto-aprobar la terminal y obtener sesión de admin en un solo paso.
-  // No requiere licencia activa (la propia terminal que se está aprobando
-  // no puede tener licencia todavía).
   licenseAdmin: {
-    approveSelf: ({ pin, serial }) =>
-      request('/license/admin-self-approve', { method: 'POST', body: { pin, serial } }),
+    approveSelf: ({ pin, totpCode, serial, label, hostname, os_info, terminal_type }) =>
+      request('/license/admin-self-approve', {
+        method: 'POST',
+        body: {
+          pin,
+          ...(totpCode ? { totpCode } : {}),
+          serial,
+          label,
+          hostname,
+          os_info,
+          terminal_type,
+        },
+      }),
+    activateWithCode: ({ code, serial, label, hostname, os_info, terminal_type }) =>
+      request('/license/activate-with-code', {
+        method: 'POST',
+        body: { code, serial, label, hostname, os_info, terminal_type },
+      }),
   },
 
   // ───────── Facturación Electrónica FEL (SAT Guatemala) ─────────

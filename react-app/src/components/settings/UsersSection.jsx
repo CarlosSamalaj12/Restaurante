@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { m } from 'framer-motion';
 import api from '../../api';
+import { useAuth } from '../../hooks/useAuth';
 import { useToast } from '../../hooks/useToast';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { SettingsModal } from './SettingsModal';
@@ -10,13 +11,20 @@ import {
   Edit,
   Trash2,
   Check,
-  Shield
+  Shield,
+  Lock
 } from 'lucide-react';
 
 export function UsersSection({ centers, roles, staffUsers, onReload }) {
   const [showWizard, setShowWizard] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
+  const { user: currentUser } = useAuth();
   const toast = useToast();
+
+  const isCurrentSuperadmin = String(currentUser?.role || '').toLowerCase() === 'superadmin';
+  const assignableRoles = isCurrentSuperadmin
+    ? (roles || [])
+    : (roles || []).filter((r) => String(r.slug || '').toLowerCase() !== 'superadmin');
 
   const [confirmDialog, setConfirmDialog] = useState({
     isOpen: false,
@@ -117,16 +125,26 @@ export function UsersSection({ centers, roles, staffUsers, onReload }) {
               </div>
               <div className="flex items-center justify-between sm:justify-end gap-2.5 pt-2.5 sm:pt-0 border-t border-slate-100 sm:border-t-0 shrink-0">
                 <span className="text-xs text-slate-500 font-mono bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200/80 shrink-0 font-medium">
-                  PIN: {user.pin_code || '---'}
+                  PIN: {isSuper && !isCurrentSuperadmin ? '••••••' : (user.pin_code || '---')}
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    onClick={() => setEditingUser(user)}
-                    className="p-2.5 rounded-xl transition-all duration-200 bg-blue-50/70 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
-                    title="Editar usuario"
-                  >
-                    <Edit className="w-4 h-4" />
-                  </button>
+                  {isSuper && !isCurrentSuperadmin ? (
+                    <button
+                      disabled
+                      className="p-2.5 rounded-xl bg-slate-100 text-slate-400 border border-slate-200/60 cursor-not-allowed flex items-center justify-center"
+                      title="Cuenta protegida: solo un Superadministrador puede editarla"
+                    >
+                      <Lock className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => setEditingUser(user)}
+                      className="p-2.5 rounded-xl transition-all duration-200 bg-blue-50/70 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
+                      title="Editar usuario"
+                    >
+                      <Edit className="w-4 h-4" />
+                    </button>
+                  )}
                   {isSuper ? (
                     <button
                       disabled
@@ -154,7 +172,7 @@ export function UsersSection({ centers, roles, staffUsers, onReload }) {
       {showWizard && (
         <UserWizardModal
           centers={centers}
-          roles={roles}
+          roles={assignableRoles}
           onClose={() => setShowWizard(false)}
           onCreated={handleCreated}
         />
@@ -164,7 +182,7 @@ export function UsersSection({ centers, roles, staffUsers, onReload }) {
         <EditUserModal
           user={editingUser}
           centers={centers}
-          roles={roles}
+          roles={assignableRoles}
           onClose={() => setEditingUser(null)}
           onSaved={onReload}
         />

@@ -10,6 +10,8 @@
     "dev:server": "node --watch server.js",
     "dev:client": "cd react-app && npm run dev",
     "license:bootstrap": "node bin/bootstrap-license.js",
+    "license:code": "node bin/generate-activation-code.js",
+    "superadmin:reset-2fa": "node bin/reset-superadmin-2fa.js",
     "test:unit": "node tests/unit/run.js",
     "test:smoke": "node scripts/smoke.js",
     "test:smoke:auth": "node scripts/smoke.js --pin 1234",

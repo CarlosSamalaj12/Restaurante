@@ -13,10 +13,10 @@
  */
 
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { getOrCreateSerial, getHostname, getOSInfo } from '../lib/terminalSerial';
+import { getOrCreateSerial, hydrateTerminalSerial, getHostname, getOSInfo } from '../lib/terminalSerial';
 import { saveLicenseToken, loadLicensePayload, clearLicenseToken } from '../lib/licenseStorage';
 
-const PENDING_POLL_INTERVAL_MS = 5000;    // 5s cuando está pendiente
+const PENDING_POLL_INTERVAL_MS = 6000;    // 6s cuando está pendiente (unificado, sin doble polling)
 const ACTIVE_HEARTBEAT_INTERVAL_MS = 25000; // 25s cuando está activa (detección rápida de revocación)
 const HEARTBEAT_TIMEOUT_MS = 7000;         // 7s timeout
 const HEARTBEAT_FAIL_GRACE = 2;            // 2 fallos consecutivos → offline
@@ -28,9 +28,27 @@ export function useLicense() {
   const [online, setOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [terminalMeta, setTerminalMeta] = useState({ ip_address: null, first_seen_at: null, label: null });
 
-  const [serial] = useState(() => getOrCreateSerial());
+  const [serial, setSerial] = useState(() => getOrCreateSerial());
+  const [serialHydrated, setSerialHydrated] = useState(false);
   const failCountRef = useRef(0);
   const lastTokenRef = useRef(null);
+
+  // Hidratar desde IndexedDB/Cookie antes de enrolar para evitar duplicados en iOS/Safari
+  useEffect(() => {
+    let active = true;
+    hydrateTerminalSerial()
+      .then((resolved) => {
+        if (!active) return;
+        setSerial(resolved);
+        setSerialHydrated(true);
+      })
+      .catch(() => {
+        if (active) setSerialHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Consulta de estado o registro inicial
   const doEnroll = useCallback(async () => {
@@ -115,12 +133,12 @@ export function useLicense() {
           ...prev,
           label: data.label || customLabel || prev.label,
         }));
-        return true;
+        return { ok: true, status: data.status || 'pending' };
       }
-      return false;
+      return { ok: false, error: data.error || 'No se pudo enviar la solicitud.' };
     } catch (e) {
       console.error('Error al solicitar acceso:', e);
-      return false;
+      return { ok: false, error: 'Error de conexión al enviar la solicitud.' };
     }
   }, [serial]);
 
@@ -163,9 +181,16 @@ export function useLicense() {
       if (data.status) {
         setStatus(data.status);
         setReason(data.reason || data.status);
-        if (['revoked', 'expired', 'license_expired', 'license_inactive'].includes(data.status)) {
+        if (['revoked', 'replaced', 'expired', 'license_expired', 'license_inactive'].includes(data.status)) {
           clearLicenseToken();
         }
+        failCountRef.current = 0;
+        return;
+      }
+
+      if (r.status === 404 && data.reason === 'unknown-serial') {
+        setStatus('unregistered');
+        setReason(null);
         failCountRef.current = 0;
         return;
       }
@@ -194,8 +219,9 @@ export function useLicense() {
     }
   }, [serial]);
 
-  // Efecto principal de conexión y latido
+  // Efecto principal de conexión y latido (espera hidratación de serial primero)
   useEffect(() => {
+    if (!serialHydrated || !serial) return;
     let cancelled = false;
     const start = async () => {
       if (cancelled) return;
@@ -209,6 +235,12 @@ export function useLicense() {
 
     // Event listener para intercepciones 403 inmediatas desde api.js
     const onLicenseBlocked = (e) => {
+      const code = String(e.detail?.code || '');
+      if (code === 'LICENSE_UNKNOWN' || code === 'LICENSE_TERMINAL_PENDING') {
+        // No forzar 'revoked' si es un equipo nuevo o pendiente; re-consultar estado real
+        doEnroll();
+        return;
+      }
       console.warn('[useLicense] Evento de bloqueo de licencia detectado:', e.detail);
       clearLicenseToken();
       setStatus('revoked');
@@ -232,7 +264,7 @@ export function useLicense() {
       window.removeEventListener('online', onConn);
       window.removeEventListener('offline', onDisc);
     };
-  }, [doEnroll, doHeartbeat]);
+  }, [serialHydrated, serial, doEnroll, doHeartbeat]);
 
   // Polling dinámico: más rápido si está en 'pending', normal si está 'active'
   useEffect(() => {
@@ -265,7 +297,7 @@ export function useLicense() {
     serial,
     terminalMeta,
     canOperate: status === 'active' || status === 'offline',
-    isBlocked: ['revoked', 'expired', 'license_expired', 'license_inactive'].includes(status),
+    isBlocked: ['unregistered', 'revoked', 'replaced', 'expired', 'license_expired', 'license_inactive'].includes(status),
     isPending: status === 'pending',
     isOffline: status === 'offline',
     requestAccess,

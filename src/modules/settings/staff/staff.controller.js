@@ -9,7 +9,8 @@ const staffController = {
   updateUserModules: asyncHandler(async (req, res) => {
     const result = await staffService.updateUserModules(
       req.body?.userId,
-      req.body?.moduleCodes
+      req.body?.moduleCodes,
+      req.authUser || null
     );
     res.json(result);
   }),
@@ -52,33 +53,39 @@ const staffController = {
   setUserRoles: asyncHandler(async (req, res) => {
     const result = await staffService.setUserRoles(
       req.params.userId,
-      req.body?.roleIds
+      req.body?.roleIds,
+      req.authUser || null
     );
     res.json(result);
   }),
 
   createStaffUser: asyncHandler(async (req, res) => {
-    const result = await staffService.createStaffUser(req.body || {});
+    const result = await staffService.createStaffUser(req.body || {}, req.authUser || null);
     res.status(201).json(result);
   }),
 
   updateStaffUser: asyncHandler(async (req, res) => {
     const result = await staffService.updateStaffUser(
       req.params.userId,
-      req.body || {}
+      req.body || {},
+      req.authUser || null
     );
     res.json(result);
   }),
 
   deleteStaffUser: asyncHandler(async (req, res) => {
-    const result = await staffService.deleteStaffUser(req.params.userId);
+    const result = await staffService.deleteStaffUser(
+      req.params.userId,
+      req.authUser || null
+    );
     res.json(result);
   }),
 
   setStaffUserCenter: asyncHandler(async (req, res) => {
     const result = await staffService.setStaffUserCenter(
       req.params.userId,
-      req.body?.operationCenterId
+      req.body?.operationCenterId,
+      req.authUser || null
     );
     res.json(result);
   }),

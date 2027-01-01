@@ -64,6 +64,20 @@ export function AuthProvider({ children }) {
 
   const login = async (pin) => {
     const result = await api.login(pin);
+    if (result?.requires2FA) {
+      return result;
+    }
+    setUser(result.user);
+    setToken(result.authToken);
+    setModules(result.allowedModules || []);
+    tokenStorage.setToken(result.authToken);
+    tokenStorage.setUser(result.user);
+    await loadBranding();
+    return result;
+  };
+
+  const completeLogin2FA = async ({ challengeToken, code }) => {
+    const result = await api.verifyLogin2FA({ challengeToken, code });
     setUser(result.user);
     setToken(result.authToken);
     setModules(result.allowedModules || []);
@@ -89,6 +103,39 @@ export function AuthProvider({ children }) {
     tokenStorage.clearAll();
     await serverLogoutPromise;
   };
+
+  // Cierre automático por inactividad (15 min) exclusivo para sesiones de Superadmin
+  useEffect(() => {
+    const isSuper = String(user?.role || '').toLowerCase() === 'superadmin';
+    if (!isSuper || !token) return undefined;
+
+    const timeoutMs = Number(user?.idleTimeoutMs || 15 * 60 * 1000);
+    const minutes = Math.max(1, Math.round(timeoutMs / 60000));
+    let timerId = null;
+
+    const resetTimer = () => {
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        try {
+          sessionStorage.setItem(
+            'samapos_idle_notice',
+            `Sesión de Superadmin cerrada por inactividad (${minutes} min).`
+          );
+        } catch (_) {}
+        logout();
+      }, timeoutMs);
+    };
+
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+    resetTimer();
+
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.role, user?.idleTimeoutMs, token]);
 
   const hasPermission = (slug) => {
     if (!user) return false;
@@ -117,7 +164,7 @@ export function AuthProvider({ children }) {
   const value = useMemo(
     () => ({
       user, token, modules, selectedTerminal, selectTerminal,
-      login, logout, loading, restaurantName, logoUrl, currencySymbol,
+      login, completeLogin2FA, logout, loading, restaurantName, logoUrl, currencySymbol,
       businessProfile, reloadBranding: loadBranding,
       hasPermission, canView,
     }),

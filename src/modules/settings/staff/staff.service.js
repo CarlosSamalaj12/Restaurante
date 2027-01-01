@@ -11,11 +11,25 @@ const {
 } = require("../../../common/errors");
 const { hashPin } = require("../../../common/pinHash");
 
+const isNonSuperadminActor = (actorUser) =>
+  Boolean(actorUser && String(actorUser.role || "").toLowerCase() !== "superadmin");
+
+const assertTargetNotSuperadminForActor = async (uid, actorUser, actionDesc = "modificar") => {
+  if (!isNonSuperadminActor(actorUser)) return;
+  const [rows] = await query("SELECT role FROM staff_users WHERE id = ?", [uid]);
+  if (rows?.[0] && String(rows[0].role || "").toLowerCase() === "superadmin") {
+    throw new ForbiddenError(
+      `No tienes permiso para ${actionDesc} una cuenta de Superadministrador`
+    );
+  }
+};
+
 const staffService = {
   // Modules
-  async updateUserModules(userId, moduleCodes = []) {
+  async updateUserModules(userId, moduleCodes = [], actorUser = null) {
     const uid = Number(userId || 0);
     if (!uid) throw new BadRequestError("userId es requerido");
+    await assertTargetNotSuperadminForActor(uid, actorUser, "modificar los módulos de");
 
     const modules = await staffRepository.getActiveModules();
     const validCodes = modules.map((m) => String(m.code || "").trim());
@@ -114,7 +128,7 @@ const staffService = {
     return { ok: true };
   },
 
-  async setUserRoles(userId, roleIds) {
+  async setUserRoles(userId, roleIds, actorUser = null) {
     const uid = Number(userId);
     if (!uid || !Array.isArray(roleIds)) {
       throw new BadRequestError("userId y roleIds son requeridos");
@@ -123,6 +137,10 @@ const staffService = {
     const [userRows] = await query("SELECT role FROM staff_users WHERE id = ?", [uid]);
     const isCurrentSuper =
       userRows?.[0] && String(userRows[0].role).toLowerCase() === "superadmin";
+
+    if (isNonSuperadminActor(actorUser) && isCurrentSuper) {
+      throw new ForbiddenError("No tienes permiso para modificar los roles de un Superadministrador");
+    }
 
     let newRolesIncludeSuper = false;
     if (roleIds.length > 0) {
@@ -133,6 +151,10 @@ const staffService = {
       if (superRoleRows && superRoleRows.length > 0) {
         newRolesIncludeSuper = true;
       }
+    }
+
+    if (isNonSuperadminActor(actorUser) && newRolesIncludeSuper) {
+      throw new ForbiddenError("No tienes permiso para asignar el rol Superadministrador");
     }
 
     if (isCurrentSuper && !newRolesIncludeSuper) {
@@ -171,8 +193,11 @@ const staffService = {
   },
 
   // Staff Users
-  async createStaffUser({ fullName, pinCode, role = "waiter", operationCenterId = null }) {
+  async createStaffUser({ fullName, pinCode, role = "waiter", operationCenterId = null }, actorUser = null) {
     if (!fullName || !pinCode) throw new BadRequestError("fullName y pinCode son requeridos");
+    if (isNonSuperadminActor(actorUser) && String(role || "").toLowerCase() === "superadmin") {
+      throw new ForbiddenError("Solo un Superadministrador puede crear cuentas con rol Superadministrador");
+    }
     const cleanPin = String(pinCode).trim();
     if (!/^\d{6}$/.test(cleanPin)) {
       throw new BadRequestError("El PIN debe tener exactamente 6 dígitos numéricos");
@@ -190,11 +215,16 @@ const staffService = {
     return { userId };
   },
 
-  async updateStaffUser(userId, data) {
+  async updateStaffUser(userId, data, actorUser = null) {
     const uid = Number(userId);
     if (!uid) throw new BadRequestError("userId es requerido");
+    await assertTargetNotSuperadminForActor(uid, actorUser, "editar");
+
     const { fullName, pinCode, role, operationCenterId } = data || {};
     if (!fullName) throw new BadRequestError("fullName es requerido");
+    if (isNonSuperadminActor(actorUser) && role && String(role).toLowerCase() === "superadmin") {
+      throw new ForbiddenError("No tienes permiso para asignar el rol Superadministrador");
+    }
 
     let hashedPin = null;
     if (pinCode && String(pinCode).trim() && !String(pinCode).includes("•")) {
@@ -245,7 +275,7 @@ const staffService = {
     return { ok: true };
   },
 
-  async deleteStaffUser(userId) {
+  async deleteStaffUser(userId, _actorUser = null) {
     const uid = Number(userId);
     if (!uid) throw new BadRequestError("userId es requerido");
     const [userRows] = await query("SELECT id, role FROM staff_users WHERE id = ?", [uid]);
@@ -256,9 +286,10 @@ const staffService = {
     return { ok: true };
   },
 
-  async setStaffUserCenter(userId, operationCenterId) {
+  async setStaffUserCenter(userId, operationCenterId, actorUser = null) {
     const uid = Number(userId);
     if (!uid) throw new BadRequestError("userId es requerido");
+    await assertTargetNotSuperadminForActor(uid, actorUser, "cambiar el centro de");
     await staffRepository.setStaffUserCenter(uid, operationCenterId);
     return { ok: true };
   },

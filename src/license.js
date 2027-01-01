@@ -17,6 +17,13 @@ const crypto = require('crypto');
 const os = require('os');
 const { query } = require('./db');
 
+function emitLicenseEvent(eventName, payload) {
+  try {
+    const { emitEvent } = require('./common/sockets');
+    if (typeof emitEvent === 'function') emitEvent(eventName, payload);
+  } catch (_) {}
+}
+
 function resolveLicenseHmacSecret() {
   if (process.env.LICENSE_HMAC_SECRET) {
     return process.env.LICENSE_HMAC_SECRET;
@@ -187,6 +194,34 @@ async function ensureLicenseTables() {
       INDEX idx_created_at (created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
+
+  // Códigos temporales de 1 solo uso generados desde VPS CLI (npm run license:code)
+  await query(`
+    CREATE TABLE IF NOT EXISTS license_activation_codes (
+      id                  INT PRIMARY KEY AUTO_INCREMENT,
+      code_hash           VARCHAR(128) NOT NULL UNIQUE,
+      note                VARCHAR(255) NULL,
+      created_by_user_id  INT NULL,
+      used_by_terminal_id INT NULL,
+      expires_at          DATETIME NOT NULL,
+      used_at             DATETIME NULL,
+      created_at          DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_expires (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  // Columnas 2FA (Google Authenticator / TOTP) en staff_users (idempotente)
+  const alterCols = [
+    `ALTER TABLE staff_users ADD COLUMN totp_secret VARCHAR(128) NULL`,
+    `ALTER TABLE staff_users ADD COLUMN totp_enabled TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE staff_users ADD COLUMN totp_backup_codes JSON NULL`,
+    `ALTER TABLE staff_users ADD COLUMN totp_enrolled_at DATETIME NULL`,
+  ];
+  for (const sql of alterCols) {
+    try {
+      await query(sql);
+    } catch (_) {}
+  }
 }
 
 // ───────── Helpers DB ─────────
@@ -207,9 +242,16 @@ async function getTerminalBySerial(query, serial) {
 
 async function getOrCreateActiveLicense(query) {
   const [rows] = await query(
-    `SELECT * FROM licenses WHERE status='active' ORDER BY id ASC LIMIT 1`,
+    `SELECT * FROM licenses
+     WHERE status='active' AND (valid_until IS NULL OR valid_until > NOW())
+     ORDER BY id DESC LIMIT 1`,
   );
   if (rows[0]) return rows[0];
+  // Fallback: alguna activa aunque vencida para que el caller reporte LICENSE_EXPIRED
+  const [anyActive] = await query(
+    `SELECT * FROM licenses WHERE status='active' ORDER BY id DESC LIMIT 1`,
+  );
+  if (anyActive[0]) return anyActive[0];
   // No hay licencia activa → crear trial de 30 días
   const validUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
   const [result] = await query(
@@ -231,7 +273,7 @@ async function getOrCreateDevLicense(query) {
   const [rows] = await query(
     `SELECT * FROM licenses
      WHERE status = 'active' AND (valid_until IS NULL OR valid_until > NOW())
-     ORDER BY id ASC LIMIT 1`,
+     ORDER BY id DESC LIMIT 1`,
   );
   if (rows[0]) return rows[0];
   const [r] = await query(
@@ -287,9 +329,9 @@ async function upsertTerminalActive(
     try {
       const [r] = await query(
         `INSERT INTO licensed_terminals
-           (license_id, serial, hostname, ip_address, os_info, terminal_type, label, status, approved_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW())`,
-        [license.id, serial, hostname, ip, osInfo, terminalType, label],
+           (license_id, serial, hostname, ip_address, os_info, terminal_type, label, status, approved_at, last_seen_at, last_online_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', NOW(), NOW(), NOW())`,
+        [license.id, serial, hostname, ip, osInfo, terminalType, finalLabel],
       );
       const [created] = await query(`SELECT * FROM licensed_terminals WHERE id = ?`, [r.insertId]);
       terminal = created[0];
@@ -442,34 +484,39 @@ async function enroll(req, res) {
     }
   }
 
-  // Si no hay NINGUNA terminal activa registrada en el sistema (primer arranque inicial del servidor)
-  // y la solicitud proviene de localhost, autorizar automáticamente la primera terminal como Servidor Principal.
-  try {
-    const [activeTerms] = await query(
-      `SELECT COUNT(*) AS c FROM licensed_terminals WHERE status = 'active'`
-    );
-    if (Number(activeTerms[0]?.c || 0) === 0 && isLocalhostIp(ip)) {
-      const { terminal, license: devLic } = await upsertTerminalActive(query, {
-        serial,
-        hostname,
-        osInfo,
-        terminalType,
-        label: label || 'Servidor Principal (Esta PC)',
-        ip,
-      });
-      return res.json({
-        status: 'active',
-        terminal_id: terminal.id,
-        label: terminal.label,
-        ip_address: terminal.ip_address,
-        first_seen_at: terminal.first_seen_at,
-        last_seen_at: terminal.last_seen_at,
-        license_id: devLic.id,
-        message: 'Servidor Principal inicial registrado y autorizado',
-      });
+  // Auto-aprobación local de primera terminal SOLO si se habilita explícitamente por variable de entorno
+  // (por defecto DESACTIVADA para evitar que la 1ª terminal se autorice sin aprobación del Superadmin)
+  const allowLocalBootstrap = ['1', 'true', 'yes', 'on'].includes(
+    String(process.env.LICENSE_ALLOW_LOCAL_BOOTSTRAP || '').trim().toLowerCase()
+  );
+  if (allowLocalBootstrap) {
+    try {
+      const [activeTerms] = await query(
+        `SELECT COUNT(*) AS c FROM licensed_terminals WHERE status = 'active'`
+      );
+      if (Number(activeTerms[0]?.c || 0) === 0 && isLocalhostIp(ip)) {
+        const { terminal, license: devLic } = await upsertTerminalActive(query, {
+          serial,
+          hostname,
+          osInfo,
+          terminalType,
+          label: label || 'Servidor Principal (Esta PC)',
+          ip,
+        });
+        return res.json({
+          status: 'active',
+          terminal_id: terminal.id,
+          label: terminal.label,
+          ip_address: terminal.ip_address,
+          first_seen_at: terminal.first_seen_at,
+          last_seen_at: terminal.last_seen_at,
+          license_id: devLic.id,
+          message: 'Servidor Principal inicial registrado y autorizado',
+        });
+      }
+    } catch (initErr) {
+      console.error('[license.enroll.initial]', initErr);
     }
-  } catch (initErr) {
-    console.error('[license.enroll.initial]', initErr);
   }
 
   // Para terminales remotas, aplicar rate limit
@@ -499,7 +546,7 @@ async function enroll(req, res) {
       }
       await query(
         `UPDATE licensed_terminals
-         SET hostname = ?, ip_address = ?, os_info = ?, terminal_type = ?, label = COALESCE(?, label)
+         SET hostname = ?, ip_address = ?, os_info = ?, terminal_type = ?, label = COALESCE(?, label), last_seen_at = NOW()
          WHERE id = ?`,
         [hostname, ip, osInfo, terminalType, label, existing.id],
       );
@@ -508,43 +555,18 @@ async function enroll(req, res) {
         [existing.id],
       );
       terminal = updatedRows[0] || existing;
-    } else {
-      let result;
-      try {
-        [result] = await query(
-          `INSERT INTO licensed_terminals
-             (serial, hostname, ip_address, os_info, terminal_type, label, status)
-           VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
-          [serial, hostname, ip, osInfo, terminalType, label],
-        );
-      } catch (e) {
-        // Carrera: dos enrolls concurrentes con el mismo serial nuevo (p.ej.
-        // dos pestañas o el auto-retry de la pantalla de bloqueo). El otro
-        // ganó el INSERT → releer y tratar como terminal existente.
-        if (e?.code === 'ER_DUP_ENTRY') {
-          const [dupRows] = await query(
-            `SELECT * FROM licensed_terminals WHERE serial = ? LIMIT 1`,
-            [serial],
-          );
-          if (!dupRows[0]) throw e;
-          terminal = dupRows[0];
-          return res.json(enrollResponse(terminal));
-        }
-        throw e;
-      }
-      const [createdRows] = await query(
-        `SELECT * FROM licensed_terminals WHERE id = ?`,
-        [result.insertId],
-      );
-      terminal = createdRows[0];
-      await writeAudit(query, {
-        terminalId: terminal.id,
-        action: 'terminal.enroll',
-        details: { hostname, ip, terminalType },
-      });
+      return res.json(enrollResponse(terminal));
     }
 
-    return res.json(enrollResponse(terminal));
+    // No insertar filas fantasma en BD solo por abrir la página:
+    // la terminal se registra formalmente cuando presiona "Solicitar acceso" o auto-aprueba con PIN.
+    return res.json({
+      status: 'unregistered',
+      serial,
+      ip_address: ip,
+      label: label || null,
+      message: 'Terminal no autorizada todavía. Envía una solicitud de acceso al Super Administrador.',
+    });
   } catch (e) {
     console.error('[license.enroll]', e);
     return res.status(500).json({ error: 'Error al registrar terminal' });
@@ -554,21 +576,26 @@ async function enroll(req, res) {
 /**
  * POST /api/license/request-access
  * Body: { serial, label?, hostname?, os_info?, terminal_type? }
- * Permite a cualquier PC cliente solicitar acceso formal al sistema.
- * Si estaba 'revoked' o es nueva, pasa a 'pending' con auditoría.
+ * Permite a una terminal nueva o reemplazada solicitar acceso formal al Super Admin.
+ * Nunca degrada terminales activas ni permite spam desde terminales revocadas.
  */
 async function requestAccess(req, res) {
   const ip = clientIp(req);
+  if (!checkEnrollRateLimit(ip)) {
+    return res.status(429).json({ error: 'Demasiadas solicitudes desde esta red. Intenta más tarde.' });
+  }
+
   const serial = String(req.body?.serial || '').trim();
   const label = String(req.body?.label || '').trim().slice(0, 255) || null;
   const hostname = String(req.body?.hostname || '').trim().slice(0, 255);
   const osInfo = String(req.body?.os_info || '').trim().slice(0, 255);
-  const terminalType = String(req.body?.terminal_type || 'pos').trim();
+  const terminalType = ['pos', 'kds'].includes(String(req.body?.terminal_type || '').trim())
+    ? String(req.body.terminal_type).trim()
+    : 'pos';
 
   if (!/^[0-9a-fA-F-]{8,64}$/.test(serial)) {
     return res.status(400).json({ error: 'Serial inválido' });
   }
-
 
   try {
     const [existingRows] = await query(
@@ -578,6 +605,23 @@ async function requestAccess(req, res) {
     const existing = existingRows[0];
 
     if (existing) {
+      if (existing.status === 'active') {
+        return res.json({
+          ok: true,
+          status: 'active',
+          alreadyActive: true,
+          terminal_id: existing.id,
+          label: existing.label,
+          message: 'Esta terminal ya se encuentra autorizada.',
+        });
+      }
+      if (existing.status === 'revoked') {
+        return res.status(403).json({
+          error: 'Esta terminal fue revocada por el administrador. Solicita que la reactiven desde el panel de Licencias.',
+          status: 'revoked',
+        });
+      }
+
       await query(
         `UPDATE licensed_terminals
          SET status = 'pending',
@@ -586,8 +630,7 @@ async function requestAccess(req, res) {
              ip_address = ?,
              os_info = COALESCE(?, os_info),
              terminal_type = ?,
-             last_seen_at = NOW(),
-             first_seen_at = NOW()
+             last_seen_at = NOW()
          WHERE id = ?`,
         [label, hostname, ip, osInfo, terminalType, existing.id]
       );
@@ -596,6 +639,7 @@ async function requestAccess(req, res) {
         action: 'terminal.request_access',
         details: { label: label || existing.label, ip, previous_status: existing.status },
       });
+      emitLicenseEvent('license:terminal_updated', { action: 'request_access', terminalId: existing.id });
       return res.json({
         ok: true,
         status: 'pending',
@@ -616,6 +660,7 @@ async function requestAccess(req, res) {
       action: 'terminal.request_access',
       details: { label: label || 'Terminal Nueva', ip, hostname },
     });
+    emitLicenseEvent('license:terminal_updated', { action: 'request_access', terminalId: ins.insertId });
     return res.json({
       ok: true,
       status: 'pending',
@@ -667,6 +712,10 @@ async function heartbeat(req, res) {
       : null;
 
     if (!devBypass) {
+      if (terminal.status === 'pending') {
+        query(`UPDATE licensed_terminals SET last_seen_at = NOW(), ip_address = ? WHERE id = ?`, [ip, terminal.id]).catch(() => {});
+        return res.json({ ok: false, status: 'pending', reason: 'pending' });
+      }
       if (terminal.status !== 'active') {
         return res.json({ ok: false, status: terminal.status, reason: terminal.status });
       }
@@ -862,13 +911,24 @@ async function createLicense(req, res) {
        VALUES (?, ?, NOW(), ?, ?, 'active', ?)`,
       [tier, maxTerminals, validUntil, offlineGraceDays, notes],
     );
+    const newLicenseId = result.insertId;
+    // Migrar terminales activas a la nueva licencia y cerrar licencias activas anteriores
+    await query(
+      `UPDATE licensed_terminals SET license_id = ? WHERE status = 'active'`,
+      [newLicenseId],
+    );
+    await query(
+      `UPDATE licenses SET status = 'expired' WHERE status = 'active' AND id <> ?`,
+      [newLicenseId],
+    );
     await writeAudit(query, {
       actorUserId: req.authUser?.id,
-      licenseId: result.insertId,
+      licenseId: newLicenseId,
       action: 'license.create',
       details: { tier, max_terminals: maxTerminals, valid_until: validUntil },
     });
-    const [rows] = await query(`SELECT * FROM licenses WHERE id = ?`, [result.insertId]);
+    emitLicenseEvent('license:terminal_updated', { action: 'license_create', licenseId: newLicenseId });
+    const [rows] = await query(`SELECT * FROM licenses WHERE id = ?`, [newLicenseId]);
     return res.json(rows[0]);
   } catch (e) {
     console.error('[license.create]', e);
@@ -951,21 +1011,26 @@ async function approveTerminal(req, res) {
   }
 
   const label = String(req.body?.label || terminal.label || `Terminal ${terminal.id}`).slice(0, 255);
+  const terminalType = ['pos', 'kds'].includes(String(req.body?.terminal_type || '').trim())
+    ? String(req.body.terminal_type).trim()
+    : terminal.terminal_type || 'pos';
+
   await query(
     `UPDATE licensed_terminals
      SET status='active', license_id=?, approved_at=NOW(),
-         approved_by_user_id=?, label=?
+         approved_by_user_id=?, label=?, terminal_type=?
      WHERE id = ?`,
-    [license.id, req.authUser?.id || null, label, id],
+    [license.id, req.authUser?.id || null, label, terminalType, id],
   );
   await writeAudit(query, {
     actorUserId: req.authUser?.id,
     terminalId: id,
     licenseId: license.id,
     action: 'terminal.approve',
-    details: { label, license_tier: license.tier },
+    details: { label, terminal_type: terminalType, license_tier: license.tier },
   });
-  return res.json({ ok: true, license_id: license.id, label });
+  emitLicenseEvent('license:terminal_updated', { action: 'approve', terminalId: id });
+  return res.json({ ok: true, license_id: license.id, label, terminal_type: terminalType });
 }
 
 /** POST /api/admin/terminals/:id/revoke */
@@ -981,6 +1046,7 @@ async function revokeTerminal(req, res) {
     action: 'terminal.revoke',
     details: { reason: req.body?.reason || null },
   });
+  emitLicenseEvent('license:terminal_updated', { action: 'revoke', terminalId: id });
   return res.json({ ok: true });
 }
 
@@ -997,6 +1063,7 @@ async function rejectTerminal(req, res) {
     action: 'terminal.reject',
     details: { reason: req.body?.reason || 'Rechazado por el administrador' },
   });
+  emitLicenseEvent('license:terminal_updated', { action: 'reject', terminalId: id });
   return res.json({ ok: true, status: 'revoked' });
 }
 
@@ -1004,7 +1071,7 @@ async function rejectTerminal(req, res) {
 async function getPendingCount(req, res) {
   try {
     const [rows] = await query(
-      `SELECT t.id, t.serial, t.label, t.hostname, t.ip_address, t.terminal_type, t.first_seen_at, t.last_seen_at
+      `SELECT t.id, t.serial, t.label, t.hostname, t.ip_address, t.os_info, t.terminal_type, t.first_seen_at, t.last_seen_at
        FROM licensed_terminals t
        WHERE t.status = 'pending'
        ORDER BY t.first_seen_at DESC`
@@ -1029,7 +1096,90 @@ async function replaceTerminal(req, res) {
     action: 'terminal.replace',
     details: { reason: req.body?.reason || null },
   });
+  emitLicenseEvent('license:terminal_updated', { action: 'replace', terminalId: id });
   return res.json({ ok: true });
+}
+
+/** DELETE /api/admin/terminals/:id — Eliminar permanentemente terminal inactiva/duplicada */
+async function deleteTerminal(req, res) {
+  const id = Number(req.params.id);
+  if (!id) return res.status(400).json({ error: 'id inválido' });
+  const [rows] = await query(`SELECT * FROM licensed_terminals WHERE id = ?`, [id]);
+  const terminal = rows[0];
+  if (!terminal) return res.status(404).json({ error: 'Terminal no encontrada' });
+
+  const callerSerial = String(req.headers['x-terminal-serial'] || '').trim();
+  if (callerSerial && terminal.serial === callerSerial) {
+    return res.status(400).json({ error: 'No puedes eliminar la terminal que estás utilizando actualmente.' });
+  }
+  if (terminal.status === 'active') {
+    return res.status(400).json({ error: 'Esta terminal está activa. Revócala primero antes de eliminarla permanentemente.' });
+  }
+
+  await query(`DELETE FROM licensed_terminals WHERE id = ?`, [id]);
+  await writeAudit(query, {
+    actorUserId: req.authUser?.id,
+    terminalId: id,
+    action: 'terminal.delete',
+    details: { label: terminal.label, serial: terminal.serial, previous_status: terminal.status },
+  });
+  emitLicenseEvent('license:terminal_updated', { action: 'delete', terminalId: id });
+  return res.json({ ok: true, deletedId: id });
+}
+
+/** POST /api/admin/terminals/purge — Limpieza masiva selectiva de terminales obsoletas/duplicadas */
+async function purgeTerminals(req, res) {
+  const {
+    includeRevokedReplaced = true,
+    includeStalePending = true,
+    includeInactiveActive = false,
+    stalePendingHours = 24,
+    inactiveActiveDays = 30,
+  } = req.body || {};
+
+  const callerSerial = String(req.headers['x-terminal-serial'] || '').trim();
+  const conditions = [];
+  const params = [];
+
+  if (includeRevokedReplaced) {
+    conditions.push(`status IN ('revoked', 'replaced')`);
+  }
+  if (includeStalePending) {
+    const hrs = Math.max(1, Math.min(720, Number(stalePendingHours) || 24));
+    conditions.push(`(status = 'pending' AND COALESCE(last_seen_at, first_seen_at) < DATE_SUB(NOW(), INTERVAL ? HOUR))`);
+    params.push(hrs);
+  }
+  if (includeInactiveActive) {
+    const days = Math.max(1, Math.min(365, Number(inactiveActiveDays) || 30));
+    conditions.push(`(status = 'active' AND COALESCE(last_seen_at, first_seen_at) < DATE_SUB(NOW(), INTERVAL ? DAY))`);
+    params.push(days);
+  }
+
+  if (!conditions.length) {
+    return res.status(400).json({ error: 'Selecciona al menos una categoría de limpieza.' });
+  }
+
+  let whereSql = `(${conditions.join(' OR ')})`;
+  if (callerSerial) {
+    whereSql += ` AND serial <> ?`;
+    params.push(callerSerial);
+  }
+
+  const [result] = await query(`DELETE FROM licensed_terminals WHERE ${whereSql}`, params);
+  const deletedCount = Number(result?.affectedRows || 0);
+
+  await writeAudit(query, {
+    actorUserId: req.authUser?.id,
+    action: 'terminal.purge',
+    details: {
+      deletedCount,
+      includeRevokedReplaced: Boolean(includeRevokedReplaced),
+      includeStalePending: Boolean(includeStalePending),
+      includeInactiveActive: Boolean(includeInactiveActive),
+    },
+  });
+  emitLicenseEvent('license:terminal_updated', { action: 'purge', deletedCount });
+  return res.json({ ok: true, deletedCount });
 }
 
 /** PUT /api/admin/terminals/:id */
@@ -1122,6 +1272,9 @@ module.exports = {
   rejectTerminal,
   revokeTerminal,
   replaceTerminal,
+  deleteTerminal,
+  purgeTerminals,
   updateTerminal,
   getAuditLog,
+  emitLicenseEvent,
 };

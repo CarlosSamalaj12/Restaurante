@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const staffService = require("../../src/modules/settings/staff/staff.service");
-const { BadRequestError } = require("../../src/common/errors");
+const { BadRequestError, ForbiddenError } = require("../../src/common/errors");
 
 test("staffService unit & validation tests (subdomain staff)", async (t) => {
   await t.test("updateUserModules throws BadRequestError if userId missing", async () => {
@@ -53,6 +53,22 @@ test("staffService unit & validation tests (subdomain staff)", async (t) => {
       (err) => {
         assert(err instanceof BadRequestError);
         assert.match(err.message, /PIN debe tener exactamente 6 dígitos/);
+        return true;
+      }
+    );
+  });
+
+  await t.test("createStaffUser blocks non-superadmin actor from creating superadmin", async () => {
+    await assert.rejects(
+      async () => {
+        await staffService.createStaffUser(
+          { fullName: "Intruso", pinCode: "654321", role: "superadmin" },
+          { id: 10, role: "admin" }
+        );
+      },
+      (err) => {
+        assert(err instanceof ForbiddenError);
+        assert.match(err.message, /Superadministrador/i);
         return true;
       }
     );
