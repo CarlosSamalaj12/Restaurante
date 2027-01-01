@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { m } from 'framer-motion';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
@@ -16,7 +16,11 @@ import {
   ChefHat,
   ChevronDown,
   ChevronUp,
-  AlertCircle
+  AlertCircle,
+  Search,
+  Filter,
+  RotateCcw,
+  ArrowUpDown
 } from 'lucide-react';
 import { ProductIconBadge } from '../../utils/productIcons';
 import { ImageUploadField } from '../common/ImageUploadField';
@@ -26,6 +30,11 @@ export function ProductsSection({ products, categories, productionCenters, produ
   const [showWizard, setShowWizard] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [destinationFilter, setDestinationFilter] = useState('ALL');
+  const [printCategoryFilter, setPrintCategoryFilter] = useState('ALL');
+  const [sortBy, setSortBy] = useState('name_asc');
   const toast = useToast();
 
   const handleCreated = () => {
@@ -52,12 +61,19 @@ export function ProductsSection({ products, categories, productionCenters, produ
     return cat?.color || '#6366f1';
   };
 
-  const getProductCenters = (productId) => {
-    const centerIds = productProductionCenters
-      ?.filter(ppc => Number(ppc.product_id) === Number(productId))
-      .map(ppc => Number(ppc.center_id)) || [];
-    return productionCenters.filter(c => centerIds.includes(c.id));
-  };
+  const productCentersMap = useMemo(() => {
+    const map = new Map();
+    for (const p of products || []) {
+      const centerIds = (productProductionCenters || [])
+        .filter(ppc => Number(ppc.product_id) === Number(p.id))
+        .map(ppc => Number(ppc.center_id));
+      const matched = (productionCenters || []).filter(c => centerIds.includes(Number(c.id)));
+      map.set(Number(p.id), matched);
+    }
+    return map;
+  }, [products, productProductionCenters, productionCenters]);
+
+  const getProductCenters = (productId) => productCentersMap.get(Number(productId)) || [];
 
   const getCenterBadgeColor = (centerName) => {
     const name = (centerName || '').toLowerCase();
@@ -66,12 +82,103 @@ export function ProductsSection({ products, categories, productionCenters, produ
     return 'bg-gray-100 text-gray-700';
   };
 
+  // Contadores rápidos para los selectores
+  const categoryCounts = useMemo(() => {
+    const counts = {};
+    for (const p of products || []) {
+      const key = String(p.category_id || '');
+      counts[key] = (counts[key] || 0) + 1;
+    }
+    return counts;
+  }, [products]);
+
+  const unassignedCenterCount = useMemo(() => {
+    return (products || []).filter(p => {
+      const assigned = productCentersMap.get(Number(p.id)) || [];
+      return assigned.length === 0 && !p.centro_produccion_exclusivo_id;
+    }).length;
+  }, [products, productCentersMap]);
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() ||
+    categoryFilter !== 'ALL' ||
+    destinationFilter !== 'ALL' ||
+    printCategoryFilter !== 'ALL'
+  );
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setCategoryFilter('ALL');
+    setDestinationFilter('ALL');
+    setPrintCategoryFilter('ALL');
+    setSortBy('name_asc');
+  };
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = (products || []).filter(product => {
+      if (categoryFilter !== 'ALL' && String(product.category_id) !== String(categoryFilter)) {
+        return false;
+      }
+
+      const assignedCenters = productCentersMap.get(Number(product.id)) || [];
+      const exclusiveId = product.centro_produccion_exclusivo_id ? Number(product.centro_produccion_exclusivo_id) : null;
+
+      if (destinationFilter === 'NONE') {
+        if (assignedCenters.length > 0 || exclusiveId) return false;
+      } else if (destinationFilter !== 'ALL') {
+        const targetId = Number(destinationFilter);
+        const matchesAssigned = assignedCenters.some(c => Number(c.id) === targetId);
+        const matchesExclusive = exclusiveId === targetId;
+        if (!matchesAssigned && !matchesExclusive) return false;
+      }
+
+      if (printCategoryFilter === 'NONE') {
+        if (product.categoria_impresion_id) return false;
+      } else if (printCategoryFilter !== 'ALL') {
+        if (String(product.categoria_impresion_id) !== String(printCategoryFilter)) return false;
+      }
+
+      if (q) {
+        const centerNames = assignedCenters.map(c => c.name).join(' ');
+        const haystack = [
+          product.name,
+          product.category_name,
+          product.categoria_impresion_nombre,
+          product.centro_exclusivo_nombre,
+          centerNames,
+          String(product.base_price ?? '')
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'name_desc') return String(b.name || '').localeCompare(String(a.name || ''), 'es');
+      if (sortBy === 'price_asc') return Number(a.base_price || 0) - Number(b.base_price || 0);
+      if (sortBy === 'price_desc') return Number(b.base_price || 0) - Number(a.base_price || 0);
+      return String(a.name || '').localeCompare(String(b.name || ''), 'es');
+    });
+  }, [products, searchQuery, categoryFilter, destinationFilter, printCategoryFilter, sortBy, productCentersMap]);
+
   return (
     <div>
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
-        <h2 className="text-lg font-semibold text-gray-900">
-          {products.length} {products.length === 1 ? 'producto' : 'productos'}
-        </h2>
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-gray-900">
+            {hasActiveFilters
+              ? `${filteredProducts.length} de ${products.length} ${products.length === 1 ? 'producto' : 'productos'}`
+              : `${products.length} ${products.length === 1 ? 'producto' : 'productos'}`}
+          </h2>
+          {hasActiveFilters && (
+            <p className="text-xs text-slate-500 mt-0.5">Mostrando resultados filtrados</p>
+          )}
+        </div>
         <button
           onClick={() => {
             setEditingProduct(null);
@@ -84,101 +191,251 @@ export function ProductsSection({ products, categories, productionCenters, produ
         </button>
       </div>
 
-      {/* Product List */}
-      <div className="space-y-2.5">
-        {products.map(product => {
-          const centers = getProductCenters(product.id);
-          return (
-            <m.div
-              key={product.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100/80 hover:shadow-md transition-shadow duration-200"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
-                  {product.image_url ? (
-                    <div className="w-11 h-11 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-                      <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
-                    </div>
-                  ) : (
-                    <div className="shrink-0">
-                      <ProductIconBadge
-                        productName={product.name}
-                        categoryName={product.category_name}
-                        size="md"
-                      />
-                    </div>
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="font-semibold text-gray-900 break-words text-[15px]">{product.name}</p>
-                      {product.categoria_impresion_nombre && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50/80 text-indigo-700 border border-indigo-200/60 shrink-0">
-                          <Printer className="w-3 h-3 text-indigo-500 shrink-0" />
-                          {product.categoria_impresion_nombre}
-                        </span>
-                      )}
-                      {product.centro_exclusivo_nombre && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50/80 text-purple-700 border border-purple-200/60 shrink-0">
-                          <Sparkles className="w-3 h-3 text-purple-500 shrink-0" />
-                          Exclusivo: {product.centro_exclusivo_nombre}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-gray-500 mt-0.5">{product.category_name}</p>
-                  </div>
-                </div>
+      {/* Barra de Búsqueda y Filtros */}
+      <div className="bg-white rounded-2xl p-3.5 sm:p-4 mb-4 border border-slate-200/80 shadow-2xs space-y-3">
+        <div className="flex flex-col lg:flex-row gap-2.5">
+          {/* Buscador */}
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar producto por nombre, categoría, destino o precio..."
+              className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition cursor-pointer"
+                title="Limpiar búsqueda"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-3 pt-2.5 sm:pt-0 border-t border-gray-100 sm:border-t-0 shrink-0">
-                  <div className="text-left sm:text-right flex-shrink-0">
-                    <p className="font-bold text-gray-900 text-base sm:text-sm">Q {Number(product.base_price).toFixed(2)}</p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => {
-                        setEditingProduct(product);
-                        setShowWizard(true);
-                      }}
-                      className="p-2.5 rounded-xl transition-all duration-200 bg-blue-50/70 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
-                      title="Editar producto"
-                    >
-                      <Edit className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => setConfirmDelete({ id: product.id, name: product.name })}
-                      className="p-2.5 rounded-xl transition-all duration-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
-                      title="Eliminar producto"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-              
-              {/* Centers badges */}
-              {centers.length > 0 && (
-                <div className="mt-3 pt-3 border-t border-gray-100 flex flex-wrap gap-1.5">
-                  <span className="text-xs text-gray-400 font-medium">Va a:</span>
-                  {centers.map(center => (
-                    <span 
-                      key={center.id}
-                      className={`text-xs font-medium px-2 py-1 rounded-lg ${getCenterBadgeColor(center.name)}`}
-                    >
-                      {center.name}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {centers.length === 0 && (
-                <div className="mt-2 pt-2 border-t border-gray-100">
-                  <span className="text-xs text-gray-400 italic">Sin centro de producción asignado</span>
-                </div>
-              )}
-            </m.div>
-          );
-        })}
+          {/* Ordenar */}
+          <div className="relative sm:w-44 shrink-0">
+            <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-indigo-500 transition-all cursor-pointer"
+              aria-label="Ordenar productos"
+            >
+              <option value="name_asc">Nombre (A → Z)</option>
+              <option value="name_desc">Nombre (Z → A)</option>
+              <option value="price_asc">Precio (Menor a mayor)</option>
+              <option value="price_desc">Precio (Mayor a menor)</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Selectores de Filtros */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          {/* Filtro por Categoría */}
+          <div className="min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1 flex items-center gap-1">
+              <Filter className="w-3 h-3 text-slate-400" />
+              Categoría
+            </label>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              <option value="ALL">Todas las categorías ({products.length})</option>
+              {(categories || []).map(cat => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name} ({categoryCounts[String(cat.id)] || 0})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Filtro por "Va a:" (Centro de Producción) */}
+          <div className="min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1 flex items-center gap-1">
+              <ChefHat className="w-3 h-3 text-slate-400" />
+              Va a (Centro de Producción)
+            </label>
+            <select
+              value={destinationFilter}
+              onChange={(e) => setDestinationFilter(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              <option value="ALL">Todos los destinos</option>
+              <option value="NONE">Sin centro asignado ({unassignedCenterCount})</option>
+              {(productionCenters || []).map(pc => (
+                <option key={pc.id} value={pc.id}>
+                  {pc.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Filtro por Categoría de Impresión */}
+          <div className="min-w-0">
+            <label className="block text-[11px] font-semibold text-slate-500 mb-1 flex items-center gap-1">
+              <Printer className="w-3 h-3 text-slate-400" />
+              Categoría de Impresión
+            </label>
+            <select
+              value={printCategoryFilter}
+              onChange={(e) => setPrintCategoryFilter(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+            >
+              <option value="ALL">Todas las cat. impresión</option>
+              <option value="NONE">Sin categoría de impresión</option>
+              {(printCategories || []).map(pc => (
+                <option key={pc.id} value={pc.id}>
+                  {pc.nombre || pc.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {hasActiveFilters && (
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+            <span className="text-slate-500 font-medium">
+              Encontrados: <strong className="text-slate-900">{filteredProducts.length}</strong> de {products.length}
+            </span>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 font-semibold transition cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Limpiar filtros</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Product List */}
+      {filteredProducts.length === 0 ? (
+        <div className="bg-white rounded-2xl p-10 text-center border border-slate-200/80 shadow-2xs">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+            <Search className="w-6 h-6" />
+          </div>
+          <p className="font-semibold text-slate-800 text-sm">
+            {hasActiveFilters ? 'No se encontraron productos con esos filtros' : 'Aún no hay productos registrados'}
+          </p>
+          <p className="text-xs text-slate-500 mt-1">
+            {hasActiveFilters
+              ? 'Prueba con otro término de búsqueda o limpia los filtros activos.'
+              : 'Crea tu primer producto usando el botón "Nuevo Producto".'}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Limpiar filtros
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {filteredProducts.map(product => {
+            const centers = getProductCenters(product.id);
+            return (
+              <m.div
+                key={product.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100/80 hover:shadow-md transition-shadow duration-200"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
+                    {product.image_url ? (
+                      <div className="w-11 h-11 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
+                        <img src={product.image_url} alt={product.name} className="w-full h-full object-cover" />
+                      </div>
+                    ) : (
+                      <div className="shrink-0">
+                        <ProductIconBadge
+                          productName={product.name}
+                          categoryName={product.category_name}
+                          size="md"
+                        />
+                      </div>
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="font-semibold text-gray-900 break-words text-[15px]">{product.name}</p>
+                        {product.categoria_impresion_nombre && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-50/80 text-indigo-700 border border-indigo-200/60 shrink-0">
+                            <Printer className="w-3 h-3 text-indigo-500 shrink-0" />
+                            {product.categoria_impresion_nombre}
+                          </span>
+                        )}
+                        {product.centro_exclusivo_nombre && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50/80 text-purple-700 border border-purple-200/60 shrink-0">
+                            <Sparkles className="w-3 h-3 text-purple-500 shrink-0" />
+                            Exclusivo: {product.centro_exclusivo_nombre}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-500 mt-0.5">{product.category_name}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between sm:justify-end gap-3 pt-2.5 sm:pt-0 border-t border-gray-100 sm:border-t-0 shrink-0">
+                    <div className="text-left sm:text-right flex-shrink-0">
+                      <p className="font-bold text-gray-900 text-base sm:text-sm">Q {Number(product.base_price).toFixed(2)}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => {
+                          setEditingProduct(product);
+                          setShowWizard(true);
+                        }}
+                        className="p-2.5 rounded-xl transition-all duration-200 bg-blue-50/70 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
+                        title="Editar producto"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={() => setConfirmDelete({ id: product.id, name: product.name })}
+                        className="p-2.5 rounded-xl transition-all duration-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
+                        title="Eliminar producto"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                
+                {/* Centers badges */}
+                {centers.length > 0 && (
+                  <div className="mt-3 pt-3 border-t border-gray-100 flex flex-wrap gap-1.5">
+                    <span className="text-xs text-gray-400 font-medium">Va a:</span>
+                    {centers.map(center => (
+                      <span 
+                        key={center.id}
+                        className={`text-xs font-medium px-2 py-1 rounded-lg ${getCenterBadgeColor(center.name)}`}
+                      >
+                        {center.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {centers.length === 0 && (
+                  <div className="mt-2 pt-2 border-t border-gray-100">
+                    <span className="text-xs text-gray-400 italic">Sin centro de producción asignado</span>
+                  </div>
+                )}
+              </m.div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Product Wizard Modal */}
       {showWizard && (

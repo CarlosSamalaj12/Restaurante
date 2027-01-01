@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useMemo } from 'react';
 import { m } from 'framer-motion';
 import api from '../../api';
 import { useToast } from '../../hooks/useToast';
@@ -8,7 +8,9 @@ import {
   Edit,
   Trash2,
   X,
-  Sparkles
+  Sparkles,
+  Search,
+  RotateCcw
 } from 'lucide-react';
 import { ModifierGroupIconBadge } from '../../utils/productIcons';
 
@@ -16,6 +18,9 @@ export function ModifiersSection({ groups, options, onReload }) {
   const [showWizard, setShowWizard] = useState(false);
   const [editingGroup, setEditingGroup] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [mandatoryFilter, setMandatoryFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
   const toast = useToast();
 
   const handleCreated = () => {
@@ -37,13 +42,46 @@ export function ModifiersSection({ groups, options, onReload }) {
     }
   };
 
-  const getGroupOptions = (groupId) => options.filter(o => o.group_id === groupId);
+  const getGroupOptions = (groupId) => (options || []).filter(o => o.group_id === groupId);
+
+  const hasActiveFilters = Boolean(searchQuery.trim() || mandatoryFilter !== 'ALL' || typeFilter !== 'ALL');
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setMandatoryFilter('ALL');
+    setTypeFilter('ALL');
+  };
+
+  const filteredGroups = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (groups || []).filter(group => {
+      if (mandatoryFilter === 'MANDATORY' && !group.is_mandatory) return false;
+      if (mandatoryFilter === 'OPTIONAL' && group.is_mandatory) return false;
+
+      const isSingle = group.group_type === 'single';
+      if (typeFilter === 'SINGLE' && !isSingle) return false;
+      if (typeFilter === 'MULTIPLE' && isSingle) return false;
+
+      if (q) {
+        const optsText = (options || [])
+          .filter(o => o.group_id === group.id)
+          .map(o => o.name)
+          .join(' ');
+        const haystack = `${group.name || ''} ${optsText}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [groups, options, searchQuery, mandatoryFilter, typeFilter]);
 
   return (
     <div>
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
         <h2 className="text-lg font-semibold text-gray-900">
-          {groups.length} {groups.length === 1 ? 'grupo de modificadores' : 'grupos de modificadores'}
+          {hasActiveFilters
+            ? `${filteredGroups.length} de ${groups.length} ${groups.length === 1 ? 'grupo de modificadores' : 'grupos de modificadores'}`
+            : `${groups.length} ${groups.length === 1 ? 'grupo de modificadores' : 'grupos de modificadores'}`}
         </h2>
         <button
           onClick={() => {
@@ -67,93 +105,178 @@ export function ModifiersSection({ groups, options, onReload }) {
         </p>
       </div>
 
-      <div className="space-y-3">
-        {groups.map(group => {
-          const groupOptions = getGroupOptions(group.id);
+      {/* Buscador y Filtros */}
+      <div className="bg-white rounded-2xl p-3.5 mb-4 border border-slate-200/80 shadow-2xs space-y-2.5">
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por nombre del grupo o alguna de sus opciones..."
+              className="w-full pl-10 pr-9 py-2 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 transition cursor-pointer"
+                title="Limpiar búsqueda"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
 
-          return (
-            <m.div
-              key={group.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="bg-white rounded-2xl p-4 border border-gray-200/90 shadow-2xs hover:shadow-xs transition-all space-y-3"
+          <select
+            value={mandatoryFilter}
+            onChange={(e) => setMandatoryFilter(e.target.value)}
+            className="sm:w-40 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+            aria-label="Filtrar por obligatoriedad"
+          >
+            <option value="ALL">Todos ({groups.length})</option>
+            <option value="MANDATORY">Obligatorios</option>
+            <option value="OPTIONAL">Opcionales</option>
+          </select>
+
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+            className="sm:w-44 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700 focus:bg-white focus:outline-none focus:border-indigo-500 cursor-pointer"
+            aria-label="Filtrar por tipo de selección"
+          >
+            <option value="ALL">Todos los tipos</option>
+            <option value="SINGLE">Selección Única</option>
+            <option value="MULTIPLE">Selección Múltiple</option>
+          </select>
+        </div>
+
+        {hasActiveFilters && (
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+            <span className="text-slate-500 font-medium">
+              Encontrados: <strong className="text-slate-900">{filteredGroups.length}</strong> de {groups.length}
+            </span>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50 font-semibold transition cursor-pointer"
             >
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                <div className="flex items-start gap-3 flex-1 min-w-0">
-                  <div className="shrink-0">
-                    <ModifierGroupIconBadge name={group.name} size="md" className="mt-0.5" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-bold text-gray-900 text-sm leading-snug break-words">{group.name}</h3>
-                    
-                    {/* Modern Metadata Badges */}
-                    <div className="flex items-center gap-2 flex-wrap mt-1.5">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                        group.is_mandatory
-                          ? 'bg-rose-50 text-rose-700 border border-rose-200/80'
-                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
-                      }`}>
-                        {group.is_mandatory ? 'Obligatorio' : 'Opcional'}
-                      </span>
-
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200/80">
-                        {group.group_type === 'single' ? 'Selección Única' : `Múltiple (Min: ${group.min_select} • Max: ${group.max_select})`}
-                      </span>
-
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-50 text-gray-500 border border-gray-200">
-                        {groupOptions.length} {groupOptions.length === 1 ? 'opción' : 'opciones'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t border-gray-100 sm:border-t-0">
-                  <button
-                    onClick={() => {
-                      setEditingGroup(group);
-                      setShowWizard(true);
-                    }}
-                    className="p-2.5 rounded-xl transition-all duration-200 bg-blue-50/70 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
-                    title="Editar grupo"
-                  >
-                    <Edit className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={() => setConfirmDelete({ id: group.id, name: group.name })}
-                    className="p-2.5 rounded-xl transition-all duration-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
-                    title="Eliminar grupo"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Styled Option Chips with emerald extra prices */}
-              {groupOptions.length > 0 ? (
-                <div className="flex flex-wrap gap-2 pt-2.5 border-t border-gray-100">
-                  {groupOptions.map(opt => (
-                    <div
-                      key={opt.id}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50/90 hover:bg-slate-100 border border-slate-200/80 rounded-xl text-xs font-semibold text-gray-800 shadow-2xs transition-colors"
-                    >
-                      <span>{opt.name}</span>
-                      {Number(opt.price_delta) > 0 && (
-                        <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80">
-                          +Q{Number(opt.price_delta).toFixed(2)}
-                        </span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="pt-2 border-t border-gray-100">
-                  <span className="text-xs text-gray-400 italic">Sin opciones asignadas a este grupo</span>
-                </div>
-              )}
-            </m.div>
-          );
-        })}
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Limpiar filtros</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {filteredGroups.length === 0 ? (
+        <div className="bg-white rounded-2xl p-10 text-center border border-slate-200/80 shadow-2xs">
+          <div className="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+            <Search className="w-6 h-6" />
+          </div>
+          <p className="font-semibold text-slate-800 text-sm">
+            {hasActiveFilters ? 'No se encontraron grupos de modificadores con esos filtros' : 'Aún no hay grupos de modificadores'}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Limpiar filtros
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filteredGroups.map(group => {
+            const groupOptions = getGroupOptions(group.id);
+
+            return (
+              <m.div
+                key={group.id}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="bg-white rounded-2xl p-4 border border-gray-200/90 shadow-2xs hover:shadow-xs transition-all space-y-3"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 flex-1 min-w-0">
+                    <div className="shrink-0">
+                      <ModifierGroupIconBadge name={group.name} size="md" className="mt-0.5" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <h3 className="font-bold text-gray-900 text-sm leading-snug break-words">{group.name}</h3>
+                      
+                      {/* Modern Metadata Badges */}
+                      <div className="flex items-center gap-2 flex-wrap mt-1.5">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                          group.is_mandatory
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200/80'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200/80'
+                        }`}>
+                          {group.is_mandatory ? 'Obligatorio' : 'Opcional'}
+                        </span>
+
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200/80">
+                          {group.group_type === 'single' ? 'Selección Única' : `Múltiple (Min: ${group.min_select} • Max: ${group.max_select})`}
+                        </span>
+
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-50 text-gray-500 border border-gray-200">
+                          {groupOptions.length} {groupOptions.length === 1 ? 'opción' : 'opciones'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t border-gray-100 sm:border-t-0">
+                    <button
+                      onClick={() => {
+                        setEditingGroup(group);
+                        setShowWizard(true);
+                      }}
+                      className="p-2.5 rounded-xl transition-all duration-200 bg-blue-50/70 hover:bg-blue-100 text-blue-600 hover:text-blue-700 border border-blue-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
+                      title="Editar grupo"
+                    >
+                      <Edit className="w-4 h-4" />
+                    </button>
+                    <button
+                      onClick={() => setConfirmDelete({ id: group.id, name: group.name })}
+                      className="p-2.5 rounded-xl transition-all duration-200 bg-rose-50/70 hover:bg-rose-100 text-rose-600 hover:text-rose-700 border border-rose-200/60 shadow-2xs hover:scale-105 active:scale-95 flex items-center justify-center cursor-pointer"
+                      title="Eliminar grupo"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Styled Option Chips with emerald extra prices */}
+                {groupOptions.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 pt-2.5 border-t border-gray-100">
+                    {groupOptions.map(opt => (
+                      <div
+                        key={opt.id}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50/90 hover:bg-slate-100 border border-slate-200/80 rounded-xl text-xs font-semibold text-gray-800 shadow-2xs transition-colors"
+                      >
+                        <span>{opt.name}</span>
+                        {Number(opt.price_delta) > 0 && (
+                          <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                            +Q{Number(opt.price_delta).toFixed(2)}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="pt-2 border-t border-gray-100">
+                    <span className="text-xs text-gray-400 italic">Sin opciones asignadas a este grupo</span>
+                  </div>
+                )}
+              </m.div>
+            );
+          })}
+        </div>
+      )}
 
       {showWizard && (
         <ModifierGroupWizard
